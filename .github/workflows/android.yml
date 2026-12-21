@@ -42,3 +42,19 @@ jobs:
             build/outputs/apk/debug/MiroFishPocket-debug.apk
             build/outputs/apk/debug/SHA256SUMS.txt
           if-no-files-found: error
+      - name: Check the Android UI on a disposable emulator
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+        timeout-minutes: 15
+        run: |
+          sudo chown "$(whoami)" /dev/kvm
+          sdkmanager "emulator" "system-images;android-33;google_apis;x86_64"
+          echo no | avdmanager create avd -n pocket -k "system-images;android-33;google_apis;x86_64"
+          "$ANDROID_HOME/emulator/emulator" -avd pocket -no-window -no-audio -no-snapshot -gpu swiftshader_indirect > /tmp/pocket-emulator.log 2>&1 &
+          trap 'adb emu kill || true' EXIT
+          adb wait-for-device
+          until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 3; done
+          adb shell input keyevent 82
+          adb shell wm size 540x1200
+          adb shell wm density 160
+          adb install build/outputs/apk/debug/MiroFishPocket-debug.apk
+          python3 tests/android_smoke.py
