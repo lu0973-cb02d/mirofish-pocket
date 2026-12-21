@@ -70,6 +70,14 @@ public final class PocketSmoke extends Instrumentation {
                             && Math.abs(Color.blue(pixel) - 79) < 8) count++;
                 }
             }
+            if (attempt == 19 && count < 500
+                    && "true".equals(options.getString("diagnostics"))) {
+                // Only the default sample page on a disposable CI device, before input.
+                java.io.ByteArrayOutputStream data = new java.io.ByteArrayOutputStream();
+                Bitmap.createScaledBitmap(frame, 180, 400, true).compress(Bitmap.CompressFormat.PNG, 100, data);
+                throw new AssertionError("Missing buttons, screenshot=" + android.util.Base64.encodeToString(
+                        data.toByteArray(), android.util.Base64.NO_WRAP));
+            }
             frame.recycle();
             if (count >= 500) return count;
         }

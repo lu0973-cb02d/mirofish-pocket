@@ -2,6 +2,7 @@
 
 import base64
 import json
+import os
 import ssl
 import subprocess
 import tempfile
@@ -55,6 +56,7 @@ def run_test(folder):
         try:
             result = adb(
                 "shell", "am", "instrument", "-w", "-e", "port", str(server.server_port),
+                "-e", "diagnostics", os.environ.get("GITHUB_ACTIONS", "false"),
                 "-e", "cert", base64.b64encode(cert.read_bytes()).decode(),
                 "io.mirofish.pocket.test/io.mirofish.pocket.PocketSmoke",
             )

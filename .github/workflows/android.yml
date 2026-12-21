@@ -60,7 +60,12 @@ jobs:
           export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
           mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd -p "$ANDROID_AVD_HOME/pocket.avd" -n pocket -k "system-images;android-${{ matrix.api }};${{ matrix.image }};${{ matrix.abi }}"
-          echo "hw.keyboard=yes" >> "$ANDROID_AVD_HOME/pocket.avd/config.ini"
+          cat >> "$ANDROID_AVD_HOME/pocket.avd/config.ini" <<'EOF'
+          hw.keyboard=yes
+          hw.lcd.width=540
+          hw.lcd.height=1200
+          hw.lcd.density=160
+          EOF
           echo "disk.dataPartition.size=2048M" >> "$ANDROID_AVD_HOME/pocket.avd/config.ini"
           "$ANDROID_HOME/emulator/emulator" -avd pocket -no-boot-anim -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -memory 2048 -cores 2 &
           trap 'adb emu kill || true' EXIT
@@ -73,8 +78,9 @@ jobs:
           adb get-state
           until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 3; done
           adb shell input keyevent 82
-          adb shell wm size 540x1200
-          adb shell wm density 160
+          adb shell wm size
+          adb shell wm density
           adb shell wm dismiss-keyguard
+          adb shell settings put system screen_off_timeout 600000
           adb shell dumpsys webviewupdate | head -6
           python3 tests/android_smoke.py
