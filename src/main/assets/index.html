@@ -1,40 +1,57 @@
 <!doctype html>
-<html lang="zh-CN"><meta charset="utf-8">
+<html lang="zh-CN">
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'">
 <title>MiroFish Pocket</title>
-<style>
-*{box-sizing:border-box}body{margin:auto;padding:26px 18px 70px;max-width:630px;background:#f5f4ee;color:#203d38;font:15px/1.6 system-ui}
-header{display:flex;align-items:center;justify-content:space-between}h1{font-size:28px;letter-spacing:2px;margin:0}small{color:#506d65}
-section{background:white;border:1px solid #dedfd6;border-radius:20px;padding:18px;margin:16px 0}
-label{display:block;font-weight:650;margin-bottom:16px}input,textarea,select,button{font:inherit;color:inherit;width:100%;border:1px solid #d7ded9;padding:10px;border-radius:10px;margin-top:6px;background:#fafbf8;font-weight:400}
-textarea{resize:vertical}input[type=range]{accent-color:#116b57;padding:0}button{background:#11614f;color:white;font-weight:650;border:none;padding:13px;cursor:pointer}
-h2{font-size:19px;margin:0 0 12px}p{margin:8px 0;overflow-wrap:anywhere}
-#clear{background:transparent;color:#87522a}#err{color:#a33720}
-#chart{display:flex;align-items:end;height:92px;gap:3px;border-bottom:1px solid #ccc}#chart i{flex:1;background:#399e83;border-radius:4px 4px 0 0}#chart i.low{background:#d5945a}
-pre{font:14px/1.9 system-ui;white-space:pre-wrap;overflow-wrap:anywhere}details{margin:14px 0}summary{cursor:pointer}
-</style>
-<header><h1>MiroFish Pocket</h1><small>直连版 0.2</small></header>
-<p>手机直连模型 · 无需部署 MiroFish 服务器</p>
+<link rel="stylesheet" href="style.css">
+<body>
+<header><b><svg viewBox="0 0 38 32" width="36" height="32" aria-hidden="true"><path fill="#008f83" d="M0 7L12 15Q25 0 38 13Q27 28 12 18L2 27L4 16Z"/><path fill="#083a49" d="M10 16L26 12L18 25Z"/><circle cx="30" cy="12" r="2" fill="white"/><circle cx="11" cy="6" r="2.4" fill="#ed9251"/></svg>MiroFish <span>Pocket</span></b>
+<button id="connect" class="plain"><i></i><span id="connection">连接模型</span></button></header>
+<main>
+<div id="home">
+<div class="hero">
+<svg viewBox="0 0 390 160" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
+<defs><linearGradient id="ocean"><stop stop-color="#0b2c40"/><stop offset="1" stop-color="#075561"/></linearGradient>
+<path id="wave" d="M-20 168C122 61 160 213 284 105S422 32 445 0"/>
+<g id="fish"><path fill="#50dccc" d="M0 0L40 25L6 63L12 31Z"/><path fill="#0e968f" d="M0 0L40 25L12 31Z"/>
+<path fill="#82f8da" d="M26 31Q75 -20 122 21Q90 69 26 31Z"/>
+<path fill="#15c1af" d="M26 31L81 18L122 21Q90 69 26 31Z"/><path fill="#048183" d="M81 18L56 61L39 36Z"/>
+<path fill="#defcf0" d="M81 18L57 -2L83 -6L113 14Z"/><circle cx="99" cy="19" r="5" fill="#083544"/></g></defs>
+<rect width="390" height="160" fill="url(#ocean)"/>
+<g stroke="#6bf7de" fill="none" opacity=".25" stroke-width=".8">
+<use href="#wave"/><use href="#wave" y="7"/><use href="#wave" y="14"/><use href="#wave" y="21"/><use href="#wave" y="28"/><use href="#wave" y="35"/>
+<circle cx="312" cy="84" r="75"/><circle cx="312" cy="84" r="96" stroke-dasharray="2 5"/>
+<path d="M194 108L228 47L285 29L361 104L310 133L194 108L285 29"/></g>
+<g fill="#ffbe73"><circle cx="228" cy="47" r="3.5"/><circle cx="361" cy="104" r="3.5"/><circle cx="194" cy="108" r="2"/></g>
+<use href="#fish" transform="translate(240 66) rotate(-12) scale(1.05)"/>
+<use href="#fish" transform="translate(289 114) rotate(-14) scale(.33)" opacity=".76"/>
+<use href="#fish" transform="translate(242 121) rotate(-8) scale(.21)" opacity=".5"/>
+</svg>
+<div><small>SIMULATION LAB</small><h1>新建推演</h1><span>从一份资料，看见不同立场</span></div></div>
+<div class="seg"><button id="deep" class="active">多角色推演</button><button id="quick">快速推演</button><button id="local">规则实验</button></div>
+<div id="scenario">
 <section>
-<h2>模型推演</h2>
-<label>服务地址<input type="url" id="base" autocomplete="off" placeholder="https://服务商域名/v1"></label>
-<label>模型名称<input id="model" autocomplete="off" placeholder="输入服务商提供的模型 ID"></label>
-<label>API Key<input id="key" type="password" autocomplete="off" placeholder="仅本次使用"></label>
-<label>情景与资料<textarea id="material" maxlength="10000" rows="5">社区拟试行夜间公交。夜班员工关心费用，沿线住户担心噪音，运营方担心上座率。试行一个月后可能发生什么？</textarea></label>
-<label>互动轮数<select id="count"><option>1</option><option selected>3</option><option>5</option></select></label>
-<small>资料和对话会发送到所填服务商，可能产生费用。每次推演额外调用两次生成角色关系和报告。请勿提交敏感信息。</small>
-<button id="start">生成角色并推演</button>
-<button id="stop" hidden>当前请求后停止</button>
-<p id="progress" role="status"></p>
-<pre id="stream"></pre>
-<div id="follow" hidden>
-<label>追问或采访角色<textarea id="question" maxlength="500" rows="2" placeholder="例如，请运营方说明决策依据"></textarea></label>
-<button id="send">向模型提问</button></div>
-<button id="forget">清空本次会话</button>
+<h2><em>01</em>情景资料<button class="link" id="import">＋ 导入文件</button></h2>
+<input id="subject" aria-label="项目名称" maxlength="60" placeholder="项目名称" value="夜间公交试行计划">
+<textarea id="material" aria-label="资料与问题" rows="5" maxlength="10000" placeholder="粘贴资料，并写下你关心的问题…">社区拟试行夜间公交。夜班员工关心费用，沿线住户担心噪音，运营方担心上座率。试行一个月后可能发生什么？</textarea>
+<div class="foot"><button class="link" id="example">清空示例</button><small id="length"></small></div>
 </section>
-<details><summary>离线规则演示（不调用模型）</summary>
-<section>
+<section><h2><em>02</em>推演设置</h2>
+<div class="row"><label id="sizeLabel">角色数量<select id="size"><option>3</option><option>4</option><option>5</option><option>6</option><option>8</option></select></label>
+<label>互动轮数<select id="count"><option>1</option><option selected>3</option><option>5</option></select></label></div>
+<p class="hint" id="cost"></p>
+<button id="launch">开始多角色推演　→</button>
+<button id="start" hidden>开始快速推演　→</button>
+</section>
+<div id="quickResults" hidden>
+<button id="stop" hidden>当前请求后停止</button>
+<p id="progress" role="status"></p><pre id="stream"></pre>
+<div id="follow" hidden><label>追问或采访角色<textarea id="question" maxlength="500" rows="2"></textarea></label><button id="send">向模型提问</button></div>
+<button id="forget" class="secondary">清空快速会话</button></div>
+</div>
+<div id="lab" hidden>
+<section><h2>本机规则实验</h2><p>按规则计算态度变化，不调用模型。</p>
 <label>情景记录<input id="topic" maxlength="100" value="社区试行夜间公交"></label>
 <label>参与角色<br><small>名称 | 初始态度（−100 至 100）| 诉求</small>
 <textarea id="roles" rows="5" maxlength="3500">夜班员工 | 85 | 降低通勤费用
@@ -56,5 +73,34 @@ pre{font:14px/1.9 system-ui;white-space:pre-wrap;overflow-wrap:anywhere}details{
 <p id="answer"></p>
 </section>
 <small>规则模拟，仅供探索假设。标题只用于标记情景。每轮综合上轮立场、原始态度、同伴态度及逐轮衰减的事件影响。诉求重合的字越多，影响权重越高。保留最近一次输入。</small>
-<button id="clear">清除本机规则记录</button></details>清除规则记录会重载页面，同时结束模型会话。
-<script src="model.js"></script><script src="engine.js"></script><script src="app.js"></script></html>
+<button id="clear">清除本机规则记录</button>
+</div></div>
+<div id="projects" hidden><h1>本机项目</h1><p class="hint">成功生成关系图后自动保存，点击项目继续。</p><div id="library"></div></div>
+<div id="settings" hidden><h1>模型连接</h1><section>
+<label>HTTPS 服务地址<input id="base" type="url" autocomplete="off" placeholder="https://服务商域名/v1"></label>
+<label>模型名称<input id="model" autocomplete="off" placeholder="模型 ID"></label>
+<label>API Key<input id="key" type="password" autocomplete="off" placeholder="密钥仅本次使用"></label>
+<p class="hint">使用兼容 Chat Completions 的接口。多角色推演需要模型按要求返回 JSON。资料会发给所选模型服务，可能产生费用。</p>
+<button id="apply">应用设置</button><button class="secondary" id="disconnect">清除连接</button></section></div>
+<div id="workspace" hidden>
+<button class="link" id="back">‹ 本机项目</button><h1 id="projectName"></h1><small id="metadata"></small>
+<section id="controls"><p id="stage" role="status"></p><progress id="meter"></progress>
+<button id="pause" hidden>本次请求后暂停</button>
+<div id="continuation"><textarea rows="2" id="news" maxlength="500" placeholder="可选 · 下一轮新增事件"></textarea><button id="resume">继续推演</button></div></section>
+<div class="seg" id="views"><button data-view="graph">角色关系</button><button data-view="feed">动态</button><button data-view="analysis">报告</button><button data-view="chat">采访</button></div>
+<div id="graph"></div>
+<div id="feed" hidden><input id="search" type="search" placeholder="搜索角色、动态与论坛记录"><div id="events"></div></div>
+<section id="analysis" hidden><pre id="result"></pre><button id="export">导出 Markdown 报告</button></section>
+<section id="chat" hidden><div id="talks"></div><label>提问对象<select id="person"></select></label>
+<textarea rows="3" id="query" maxlength="500" placeholder="写下你的问题"></textarea><button id="interview">发送提问</button></section>
+<details><summary>资料与模型</summary><pre id="source"></pre></details>
+<button id="remove" class="secondary danger">删除项目</button></div>
+<p role="status" id="notice" hidden></p>
+</main>
+<nav>
+<button data-tab="home" class="active"><svg viewBox="0 0 24 24"><path d="M4 10L12 3L20 10V21H4Z M10 21V14H14V21"/></svg>工作台</button>
+<button data-tab="projects"><svg viewBox="0 0 24 24"><path d="M3 6H10L12 8H21V20H3Z M3 11H21"/></svg>项目</button>
+<button data-tab="settings"><svg viewBox="0 0 24 24"><path d="M3 7H8M12 7H21M3 17H13M17 17H21"/><circle cx="10" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/></svg>连接</button>
+</nav>
+<script src="model.js"></script><script src="engine.js"></script><script src="app.js"></script><script src="studio.js"></script>
+</body></html>

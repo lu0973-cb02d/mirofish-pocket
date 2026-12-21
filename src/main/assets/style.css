@@ -1,0 +1,74 @@
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+body{margin:0;background:#f2f6f7;color:#133343;font:15px/1.6 system-ui,sans-serif}
+main,header,nav{margin:auto;max-width:660px;padding:0 18px}
+main{padding-bottom:112px}
+header,header b,.foot,.row,nav,h2,.seg,#connect{display:flex;align-items:center}
+header,.foot{justify-content:space-between}
+header{height:60px}
+header b{font-size:19px;letter-spacing:-.5px}
+header svg{margin-right:6px}
+header span{color:#007a74;margin-left:4px;font-weight:500}
+button,input,textarea,select{font:inherit;color:inherit;border-radius:12px;width:100%;min-width:0;outline-offset:2px}
+button{min-height:46px;background:#11614f;color:white;border:none;font-weight:600;padding:11px;cursor:pointer}
+button:active{opacity:.72}
+button:disabled{opacity:.55;cursor:default}
+.plain,.link{background:none;color:#00776e;font-size:13px;width:auto;min-height:38px;padding:4px 0}
+#connect{background:#e0efec;padding:0 11px;border-radius:24px;min-height:34px}
+#connect i{width:7px;height:7px;background:#e89942;border-radius:100%}
+#connect.ready i{background:#009274}
+.hero{position:relative;overflow:hidden;border-radius:21px;isolation:isolate;background:#0b2c40;color:#fff;height:120px}
+.hero svg{position:absolute;height:100%;width:100%;z-index:-1;right:0;max-width:390px}
+.hero div{padding:13px 0 0 19px}
+.hero small{font:bold 10px sans-serif;letter-spacing:2px;color:#89edda}
+.hero span{color:#d6edef;font-size:13px}
+h1{font-size:26px;margin:12px 0 5px;line-height:1.4;overflow-wrap:anywhere}
+.hero h1{margin:6px 0 5px;letter-spacing:1px}
+.seg{background:#e4ebed;padding:4px;margin:12px 0;border-radius:14px}
+.seg button{font-size:14px;color:#58707a;background:none;min-height:40px;padding:6px 1px;border-radius:10px}
+.seg .active{background:white;color:#006c63;box-shadow:0 2px 5px #0c334314}
+section,#quickResults,.project{background:white;padding:14px;margin:0 0 14px;border:1px solid #e1eaeb;border-radius:18px;box-shadow:0 3px 10px #0e444907;overflow-wrap:anywhere}
+h2{font-size:17px;margin:0 0 11px;min-height:30px}
+h2 .link{margin-left:auto;min-height:32px}
+em{color:#00736c;background:#dcf4ee;font:600 12px/26px monospace;text-align:center;width:29px;border-radius:8px;margin-right:9px;flex-shrink:0}
+input,textarea,select{display:block;padding:11px 12px;margin:6px 0 12px;background:#f7fafb;color:#163749;border:1px solid #dbe5e7;font-weight:400;font-size:15px}
+textarea{resize:vertical;line-height:1.7}
+#subject{font-weight:600;margin-bottom:9px}
+#material{margin-bottom:0;height:108px}
+#scenario section:first-child{padding-bottom:8px}
+small,.hint,.foot{font-size:13px;color:#56717b}
+p{margin:10px 0;overflow-wrap:anywhere}
+label{font-weight:600;font-size:14px;display:block}
+.row label{flex:1;min-width:0}
+.row label+label{margin-left:13px}
+#cost{margin:0 0 14px}
+.secondary{color:#12665f;background:#e7f3f1;margin-top:10px}
+.danger,#err{color:#aa432f}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.8 system-ui;margin:10px 0}
+nav{position:fixed;bottom:0;left:0;right:0;background:white;padding:5px 0 7px;border-top:1px solid #e0e9eb;box-shadow:0 -4px 20px #14384506;z-index:3}
+nav button{color:#627884;font-size:12px;padding:3px 0;font-weight:500;background:none}
+nav button.active{color:#00796f;font-weight:700}
+nav svg{display:block;width:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;margin:0 auto 2px}
+#notice{position:fixed;bottom:72px;left:5%;width:90%;background:#0c3444;color:white;border-radius:12px;padding:14px;z-index:4;white-space:pre-wrap;max-height:36vh;overflow:auto}
+.project{color:inherit;text-align:left}
+.project small{display:block}
+#controls{margin-top:16px}
+progress{width:100%;accent-color:#008a7a;display:block;margin:12px 0}
+details{padding:12px 0}
+summary{cursor:pointer;color:#006f67}
+#chart{display:flex;align-items:flex-end;height:96px;border-bottom:1px solid #ccd}
+#chart i{background:#159882;flex:1;margin-right:2px}
+#chart i.low{background:#ea9655}
+#graph svg{width:100%;max-height:310px;display:block;margin:auto}
+#graph text{font-size:12px;fill:#0b4154;font-weight:bold}
+#talks>div{padding:10px 0;border-bottom:1px solid #dbe5e7}
+#talks{max-height:45vh;overflow:auto;margin-bottom:12px}
+@media(max-width:365px){
+ main,header{padding-left:11px;padding-right:11px}
+ .hero svg{right:0}
+ .hero div{padding-left:13px}
+ .hero span{font-size:12px}
+ header b{font-size:16px}
+ .seg button{font-size:13px}
+}
+@media(min-width:600px){.hero svg{right:0}.hero div{padding-left:30px}}

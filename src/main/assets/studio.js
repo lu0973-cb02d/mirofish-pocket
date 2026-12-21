@@ -1,0 +1,314 @@
+'use strict'
+;(() => {
+  const $ = id => document.getElementById(id)
+  const value = id => $(id).value.trim()
+  const hidden = (id, state) => { $(id).hidden = state }
+  const setText = (id, text) => { $(id).textContent = text }
+  const tabs = ['home', 'projects', 'settings', 'workspace']
+  const modes = ['deep', 'quick', 'local']
+  const views = ['graph', 'feed', 'analysis', 'chat']
+  let project, pending, running, paused, timer
+  let mode = 'deep', tab = 'home', lastTab = 'home', view = 'graph'
+  function add(parent, tag, content) {
+    const node = document.createElement(tag)
+    if (content != null) node.textContent = content
+    parent.appendChild(node)
+    return node
+  }
+  function notice(message) {
+    clearTimeout(timer)
+    setText('notice', message)
+    hidden('notice', !message)
+    timer = setTimeout(() => hidden('notice', true), 6000)
+  }
+  $('notice').onclick = () => notice('')
+  function native(action, args, key) {
+    return new Promise((resolve, reject) => {
+      if (!window.PocketStudio) return reject(Error('请在 Android 应用中打开本机工作台'))
+      if (pending) return reject(Error('正在处理上次操作'))
+      pending = { resolve, reject }
+      if (!window.PocketStudio.dispatch(JSON.stringify(Object.assign({ action }, args)), key || '')) {
+        pending = null
+        reject(Error('本机任务仍在执行'))
+      }
+    })
+  }
+  window.studioReply = result => {
+    const job = pending
+    pending = null
+    if (job) result.error ? job.reject(Error(result.error)) : job.resolve(result)
+  }
+  function go(next) {
+    if (next === 'settings' && tab !== 'settings') lastTab = tab
+    tab = next
+    tabs.forEach(t => hidden(t, t !== tab))
+    document.querySelectorAll('[data-tab]').forEach(btn =>
+      btn.classList.toggle('active', btn.dataset.tab === (tab === 'workspace' ? 'projects' : tab)))
+    window.scrollTo(0, 0)
+    if (tab === 'projects') library()
+  }
+  document.querySelectorAll('[data-tab]').forEach(btn => { btn.onclick = () => go(btn.dataset.tab) })
+  $('back').onclick = () => go('projects')
+  $('connect').onclick = () => go('settings')
+  $('disconnect').onclick = () => {
+    for (const id of ['base', 'model', 'key']) $(id).value = ''
+    connected()
+    notice('已清除本次连接')
+  }
+  function connected() {
+    const ready = Boolean(value('base') && value('model') && value('key'))
+    $('connect').classList.toggle('ready', ready)
+    setText('connection', ready ? '已配置' : '连接模型')
+  }
+  for (const id of ['base', 'model', 'key']) $(id).addEventListener('input', connected)
+  function config() {
+    let url
+    try { url = endpoint(value('base')) } catch (e) { throw Error('请填写有效的 HTTPS 模型地址') }
+    if (!value('model') || !value('key')) throw Error('请填写模型 ID 和 API Key')
+    return { url, model: value('model') }
+  }
+  $('apply').onclick = () => {
+    try { config(); connected(); go(lastTab) } catch (e) { notice(e.message) }
+  }
+  function switchMode(next) {
+    mode = next
+    modes.forEach(m => $(m).classList.toggle('active', m === mode))
+    hidden('scenario', mode === 'local')
+    hidden('lab', mode !== 'local')
+    hidden('sizeLabel', mode !== 'deep')
+    hidden('launch', mode !== 'deep')
+    hidden('start', mode !== 'quick')
+    hidden('quickResults', mode !== 'quick')
+    updateCost()
+  }
+  function updateCost() {
+    const deep = mode === 'deep'
+    const calls = 2 + Number(value('count')) * (deep ? Number(value('size')) : 1)
+    setText('cost', '预计 ' + calls + ' 次模型调用 · ' + (deep ? '逐角色决策，自动存档' : '共享对话，关闭后不保存'))
+  }
+  modes.forEach(m => { $(m).onclick = () => switchMode(m) })
+  $('size').onchange = $('count').onchange = updateCost
+  function lengthLabel() {
+    setText('length', $('material').value.length + ' / 10000')
+    setText('example', value('material') === $('material').defaultValue ? '清空示例' : '恢复示例')
+  }
+  $('material').oninput = lengthLabel
+  $('example').onclick = () => {
+    const clear = value('material') === $('material').defaultValue
+    if (!clear && (value('material') || value('subject')) && !confirm('覆盖当前资料和标题？')) return
+    for (const id of ['subject', 'material']) $(id).value = clear ? '' : $(id).defaultValue
+    lengthLabel()
+  }
+  $('import').onclick = () => window.PocketFiles.pick()
+  window.documentReply = (text, message) => {
+    if (text) {
+      const existing = value('material') === $('material').defaultValue ? '' : value('material')
+      const combined = existing ? existing + '\n\n' + text : text
+      if (combined.length > 10000) return notice('合并后超过一万字，请精简后重试')
+      if (!existing) $('subject').value = text.split('\n')[0].slice(0, 28)
+      $('material').value = combined
+      lengthLabel()
+    }
+    notice(message)
+  }
+  async function library() {
+    const list = $('library')
+    list.textContent = '正在读取…'
+    try {
+      const { items } = await native('list')
+      list.textContent = items.length ? '' : '还没有项目。回到工作台开始多角色推演。'
+      for (const item of items) {
+        const btn = add(list, 'button', item.title)
+        btn.className = 'project'
+        add(btn, 'small', '项目 #' + item.id + '　查看与继续 →')
+        btn.onclick = async () => {
+          try {
+            project = await native('open', { id: item.id })
+            if (tab === 'projects') openProject()
+          } catch (e) { notice(e.message) }
+        }
+      }
+    } catch (e) { list.textContent = e.message }
+  }
+  function showView(next) {
+    view = next
+    views.forEach(t => hidden(t, t !== next))
+    document.querySelectorAll('[data-view]').forEach(btn => btn.classList.toggle('active', btn.dataset.view === view))
+  }
+  document.querySelectorAll('[data-view]').forEach(btn => { btn.onclick = () => showView(btn.dataset.view) })
+  function graph(p) {
+    const panel = $('graph')
+    panel.textContent = ''
+    const card = add(panel, 'section')
+    const svg = (tag, attrs, parent) => {
+      const node = document.createElementNS('http://www.w3.org/2000/svg', tag)
+      Object.keys(attrs).forEach(k => node.setAttribute(k, attrs[k]))
+      parent.appendChild(node)
+      return node
+    }
+    const canvas = svg('svg', { viewBox: '0 0 320 280', role: 'img', 'aria-label': '角色关系网络' }, card)
+    const points = p.actors.map((a, i) => {
+      const angle = i * 2 * Math.PI / p.size
+      return { x: 160 + Math.sin(angle) * 107, y: 130 - Math.cos(angle) * 96 }
+    })
+    points.forEach((a, i) => {
+      const b = points[p.actors.findIndex(other => other.name === p.actors[i].target)]
+      svg('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: '#83c6bf', 'stroke-width': 2 }, canvas)
+    })
+    points.forEach((a, i) => {
+      svg('circle', { cx: a.x, cy: a.y, r: 17, fill: ['#b0f2dc', '#ffd2a0', '#a9dbf6'][i % 3] }, canvas)
+      svg('text', { x: a.x, y: a.y + 4, 'text-anchor': 'middle' }, canvas).textContent = i + 1
+      svg('text', { x: a.x, y: a.y + 34, 'text-anchor': 'middle' }, canvas).textContent = [...p.actors[i].name].slice(0, 6).join('')
+    })
+    p.actors.forEach((actor, i) => {
+      const entry = add(panel, 'section')
+      add(entry, 'strong', (i + 1) + '　' + actor.name)
+      add(entry, 'p', actor.goal)
+      add(entry, 'small', actor.relation + ' → ' + actor.target)
+      const notes = p.events.filter(e => e.actor === i)
+      if (notes.length) {
+        const detail = add(entry, 'details')
+        add(detail, 'summary', '角色记忆 · ' + notes.length)
+        notes.forEach(e => add(detail, 'p', '第 ' + e.round + ' 轮　' + e.memory))
+      }
+    })
+  }
+  function timeline() {
+    const p = project
+    const list = $('events')
+    list.textContent = ''
+    const q = value('search').toLowerCase()
+    p.events.forEach((e, i) => {
+      const name = p.actors[e.actor].name
+      if (!(e.action + e.forum + name).toLowerCase().includes(q)) return
+      const card = add(list, 'section')
+      add(card, 'strong', '#' + (i + 1) + '　' + name)
+      add(card, 'p', '第 ' + e.round + ' 轮 · 短动态').className = 'hint'
+      add(card, 'p', e.action)
+      add(card, 'small', e.reply ? '论坛 · 回复 #' + e.reply : '论坛 · 发帖')
+      add(card, 'p', e.forum)
+    })
+    if (!list.children.length) list.textContent = '暂无匹配的记录'
+  }
+  $('search').oninput = timeline
+  const person = (p, i) => i === -1 ? '报告分析师' : p.actors[i].name
+  function render() {
+    const p = project
+    setText('projectName', p.title)
+    setText('metadata', p.size + ' 位角色　·　' + p.rounds + ' 轮　·　' + p.events.length + ' 条行动')
+    setText('source', p.model + '\n' + p.url + '\n\n' + p.material +
+      p.news.map(n => '\n第 ' + n.round + ' 轮新增事件：' + n.text).join(''))
+    $('meter').max = 2 + p.size * p.rounds
+    $('meter').value = 1 + p.events.length + (p.report ? 1 : 0)
+    setText('stage', p.report ? '推演完成 · 已保存' : '已保存进度 · 可继续')
+    hidden('continuation', running || !!p.report)
+    hidden('news', p.events.length % p.size !== 0 || p.events.length >= p.size * p.rounds)
+    hidden('pause', !running || !!p.report)
+    setText('result', p.report || '全部角色完成行动后，将生成总结报告。')
+    hidden('export', !p.report)
+    graph(p)
+    timeline()
+    $('talks').textContent = ''
+    p.interviews.forEach(item => {
+      const entry = add($('talks'), 'div')
+      add(entry, 'small', person(p, item.actor) + ' · ' + item.question)
+      add(entry, 'pre', item.answer)
+    })
+    $('talks').scrollTop = $('talks').scrollHeight
+  }
+  function openProject() {
+    for (const id of ['query', 'search', 'news']) $(id).value = ''
+    $('person').options.length = 0
+    for (let i = -1; i < project.size; i++) $('person').add(new Option(person(project, i), i))
+    $('person').add(new Option('全部角色 · 依次采访', -2))
+    render()
+    showView(project.report ? 'analysis' : 'graph')
+    go('workspace')
+  }
+  function lock(on) {
+    running = on
+    document.querySelectorAll('button, input, textarea, select').forEach(control => {
+      if (control.id !== 'pause' && !control.dataset.view && control.id !== 'search') control.disabled = on
+    })
+  }
+  $('pause').onclick = () => { paused = true; setText('stage', '当前请求结束后暂停') }
+  async function execute(action) {
+    if (running) return
+    const fresh = action === 'create', chat = action === 'interview'
+    if (fresh && (!value('material') || !value('subject'))) return notice('请填写项目名称和资料')
+    if (chat && (!project.report || !value('query'))) return notice('请完成推演后输入采访问题')
+    let settings
+    try { settings = config() } catch (e) { go('settings'); notice(e.message); return }
+    const size = fresh ? +value('size') : project.size
+    const rounds = fresh ? +value('count') : project.rounds
+    const selected = +value('person')
+    const targets = chat && selected === -2 ? project.actors.map((a, i) => i) : [selected]
+    const calls = chat ? targets.length : size * rounds + (fresh ? 2 : 1 - project.events.length)
+    if (chat && project.interviews.length + calls > 20) return notice('每个项目最多保存 20 次采访')
+    if (!fresh && (project.url !== settings.url || project.model !== settings.model)) {
+      return notice('请切回 ' + project.model + ' · ' + project.url)
+    }
+    if (!confirm('资料和推演记录将发往 ' + settings.url + '，最多请求 ' + calls +
+      ' 次，可能产生费用。资料与结果会保存在本机，密钥不保存。继续？')) return
+    lock(true)
+    paused = false
+    const key = value('key')
+    try {
+      if (fresh) {
+        setText('launch', '正在提取角色关系…')
+        project = await native('create', Object.assign({ title: value('subject'), material: value('material'), size, rounds }, settings), key)
+        openProject()
+      }
+      if (chat) {
+        for (const actor of targets) {
+          setText('stage', '提问中 · ' + person(project, actor))
+          project = await native('interview', Object.assign({ id: project.id, actor, question: value('query') }, settings), key)
+          render()
+        }
+        $('query').value = ''
+      } else {
+        let injection = $('news').hidden ? '' : value('news')
+        while (!project.report && !paused) {
+          const n = project.events.length
+          setText('stage', n === size * rounds ? '正在撰写总结…' :
+            '第 ' + (Math.floor(n / size) + 1) + ' 轮 · ' + person(project, n % size) + ' 决策中')
+          const args = Object.assign({ id: project.id }, settings)
+          if (injection) args.injection = injection
+          project = await native('step', args, key)
+          injection = $('news').value = ''
+          render()
+        }
+        if (project.report) showView('analysis')
+      }
+    } catch (e) { notice(e.message) }
+    finally {
+      lock(false)
+      setText('launch', '开始多角色推演　→')
+      if (tab === 'workspace') render()
+    }
+  }
+  $('launch').onclick = () => execute('create')
+  $('resume').onclick = () => execute('step')
+  $('interview').onclick = () => execute('interview')
+  $('remove').onclick = async () => {
+    if (!confirm('永久删除本机项目、资料和全部记录？')) return
+    try {
+      await native('delete', { id: project.id })
+      project = null
+      go('projects')
+    } catch (e) { notice(e.message) }
+  }
+  $('export').onclick = () => {
+    const p = project
+    const lines = ['# ' + p.title, '## 报告', p.report, '## 角色关系']
+    p.actors.forEach(a => lines.push(a.name + ' · ' + a.goal + ' · ' + a.relation + ' → ' + a.target))
+    lines.push('## 行动记录')
+    p.news.forEach(n => lines.push('第 ' + n.round + ' 轮新增事件：' + n.text))
+    p.events.forEach((e, i) => lines.push('#' + (i + 1) + ' 第 ' + e.round + ' 轮 · ' + person(p, e.actor) +
+      '\n\n' + e.action + '\n\n论坛' + (e.reply ? '回复 #' + e.reply : '发帖') + '：' + e.forum))
+    p.interviews.forEach(t => lines.push('## ' + person(p, t.actor) + ' · ' + t.question, t.answer))
+    window.PocketFiles.save(lines.join('\n\n'))
+  }
+  lengthLabel()
+  switchMode('deep')
+})()

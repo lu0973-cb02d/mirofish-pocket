@@ -41,7 +41,7 @@ function run() {
   } catch (e) { show('err', e.message) }
 }
 el('run').onclick = run
-el('clear').onclick = () => { localStorage.removeItem('last'); location.reload() }
+el('clear').onclick = () => { localStorage.removeItem('last'); el('report').hidden = true; keys.forEach(k => { el(k).value = el(k).defaultValue }); el('eventValue').oninput() }
 try {
   const input = JSON.parse(localStorage.getItem('last'))
   if (input) keys.forEach((k, i) => { el(k).value = input[i] })

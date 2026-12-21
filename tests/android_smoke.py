@@ -29,7 +29,51 @@ class Model(BaseHTTPRequestHandler):
             return self.send_error(429)
         if index == 7 and messages[-2]["content"] != "reply5":
             return self.send_error(400)
-        answer = {"message": {"content": f"reply{index}"}}
+        reply = f"reply{index}"
+        names = ["乘客", "居民", "运营方"]
+        if index == 8:
+            reply = json.dumps(
+                {
+                    "actors": [
+                        {
+                            "name": name,
+                            "goal": "goal",
+                            "target": names[(i + 1) % 3],
+                            "relation": "合作",
+                        }
+                        for i, name in enumerate(names)
+                    ]
+                }
+            )
+        elif index == 12:
+            return self.send_error(429)
+        elif index > 8:
+            context = json.loads(messages[1]["content"])
+            if index == 19:
+                assert len(context["公开记录"]) == 9
+                assert "private" not in messages[1]["content"]
+                reply = "native-report"
+            elif index == 20:
+                assert context["指定角色"]["name"] == names[1]
+                assert context["个人记忆"] == ["private1"] * 3
+                reply = "actor-answer"
+            else:
+                offset = index - 9 - int(index > 12)
+                actor, turn = offset % 3, offset // 3
+                assert context["指定角色"]["name"] == names[actor]
+                assert context["个人记忆"] == [f"private{actor}"] * turn
+                assert len(context["公开记录"]) == turn * 3
+                if turn:
+                    assert context["外部事件"][0]["text"] == "增加班次"
+                reply = json.dumps(
+                    {
+                        "action": "action",
+                        "forum": "post",
+                        "reply": int(turn > 0),
+                        "memory": f"private{actor}",
+                    }
+                )
+        answer = {"message": {"content": reply}}
         body = json.dumps({"choices": [answer]}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -40,11 +84,28 @@ class Model(BaseHTTPRequestHandler):
 
 def run_test(folder):
     key, cert = folder / "key", folder / "cert"
-    subprocess.run([
-        "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
-        "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1",
-        "-keyout", key, "-out", cert,
-    ], check=True, stderr=subprocess.PIPE)
+    subprocess.run(
+        [
+            "openssl",
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-days",
+            "1",
+            "-subj",
+            "/CN=127.0.0.1",
+            "-addext",
+            "subjectAltName=IP:127.0.0.1",
+            "-keyout",
+            key,
+            "-out",
+            cert,
+        ],
+        check=True,
+        stderr=subprocess.PIPE,
+    )
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(cert, key)
     with ThreadingHTTPServer(("127.0.0.1", 0), Model) as server:
@@ -55,13 +116,26 @@ def run_test(folder):
         adb("reverse", port, port)
         try:
             result = adb(
-                "shell", "am", "instrument", "-w", "-e", "port", str(server.server_port),
-                "-e", "diagnostics", os.environ.get("GITHUB_ACTIONS", "false"),
-                "-e", "cert", base64.b64encode(cert.read_bytes()).decode(),
+                "shell",
+                "am",
+                "instrument",
+                "-w",
+                "-e",
+                "port",
+                str(server.server_port),
+                "-e",
+                "diagnostics",
+                os.environ.get("GITHUB_ACTIONS", "false"),
+                "-e",
+                "cert",
+                base64.b64encode(cert.read_bytes()).decode(),
                 "io.mirofish.pocket.test/io.mirofish.pocket.PocketSmoke",
             )
             print(result, server.calls)
-            if "Pocket smoke passed" not in result or server.calls != [2, 4, 6, 8, 10, 2, 12]:
+            if (
+                "Pocket smoke passed" not in result
+                or server.calls != [2, 4, 6, 8, 10, 2, 12] + [2] * 13
+            ):
                 raise RuntimeError("Android regression checks failed")
         finally:
             server.shutdown()
@@ -72,7 +146,7 @@ if __name__ == "__main__":
     if adb("shell", "getprop", "ro.kernel.qemu") != "1":
         raise RuntimeError("Use a disposable Android emulator")
     for directory in ("debug", "androidTest/debug"):
-        apk, = (Path("build/outputs/apk") / directory).glob("*.apk")
+        (apk,) = (Path("build/outputs/apk") / directory).glob("*.apk")
         print(adb("install", "-r", str(apk)))
     with tempfile.TemporaryDirectory() as tmp:
         run_test(Path(tmp))

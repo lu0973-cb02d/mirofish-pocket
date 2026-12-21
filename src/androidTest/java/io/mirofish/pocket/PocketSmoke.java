@@ -90,7 +90,7 @@ public final class PocketSmoke extends Instrumentation {
             Intent launch = new Intent(getTargetContext(), Pocket.class);
             Activity activity = startActivitySync(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             runOnMainSync(() -> page = find(activity.getWindow().getDecorView()));
-            await("document.getElementById('start') && document.getElementById('start').offsetWidth > 0 && typeof window.PocketModel === 'object'");
+            await("document.getElementById('launch') && document.getElementById('launch').offsetWidth > 0 && typeof window.PocketModel === 'object'");
             int visible = visibleButtonPixels();
             await("document.getElementById('base').value = 'https://127.0.0.1:1', true");
             for (int orientation : new int[]{ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
@@ -101,7 +101,7 @@ public final class PocketSmoke extends Instrumentation {
             }
             await("(() => { const el = id => document.getElementById(id);"
                     + "el('model').value='test'; el('key').value='temporary';"
-                    + "window.confirm=()=>true; el('start').click(); return true })()");
+                    + "window.confirm=()=>true; el('quick').click(); el('start').click(); return true })()");
             await("document.getElementById('progress').textContent.includes('调用失败')"
                     + " && !document.getElementById('start').disabled");
             // Only this instrumentation process trusts the ephemeral fixture certificate.
@@ -125,6 +125,19 @@ public final class PocketSmoke extends Instrumentation {
                     + " && document.getElementById('stream').textContent.includes('reply5')");
             await("document.getElementById('question').value='why?', document.getElementById('send').click(), true");
             await("document.getElementById('stream').textContent.includes('reply7')");
+            await("el('deep').click(), el('launch').click(), true");
+            await("el('notice').textContent.includes('429') && !el('resume').disabled && !el('continuation').hidden");
+            await("el('back').click(), true");
+            await("el('library').querySelector('button') !== null");
+            await("el('library').querySelector('button').click(), true");
+            await("!el('workspace').hidden && el('graph').querySelectorAll('circle').length===3");
+            await("el('news').value='增加班次', el('resume').click(), true");
+            await("el('result').textContent==='native-report' && !el('interview').disabled");
+            await("el('events').children.length===9 && el('source').textContent.includes('增加班次')");
+            await("el('person').value='1', el('query').value='why?', el('interview').click(), true");
+            await("el('talks').textContent.includes('actor-answer') && !el('remove').disabled");
+            await("el('remove').click(), true");
+            await("el('library').textContent.includes('还没有项目')");
             output.putString("stream", "Pocket smoke passed, button samples=" + visible);
             finish(Activity.RESULT_OK, output);
         } catch (Throwable t) {

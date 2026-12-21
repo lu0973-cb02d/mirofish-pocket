@@ -8,6 +8,14 @@ import android.webkit.*;
 import android.widget.FrameLayout;
 
 public class Pocket extends Activity {
+    private Documents documents;
+
+    @Override protected void onActivityResult(int request, int result, android.content.Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request == Documents.READ || request == Documents.WRITE)
+            documents.result(request, result == RESULT_OK ? data : null);
+    }
+
     private static boolean needsSoftwareRendering(PackageInfo provider) {
         if (provider == null || provider.versionName == null) return false;
         try {
@@ -35,6 +43,9 @@ public class Pocket extends Activity {
         page.getSettings().setAllowContentAccess(false);
         page.getSettings().setAllowFileAccess(false);
         page.addJavascriptInterface(new ModelClient(page), "PocketModel");
+        page.addJavascriptInterface(new Studio(page), "PocketStudio");
+        documents = new Documents(this, page);
+        page.addJavascriptInterface(documents, "PocketFiles");
         page.setWebChromeClient(new WebChromeClient());
         page.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {

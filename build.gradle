@@ -6,8 +6,9 @@ android {
         applicationId 'io.mirofish.pocket'
         minSdk 26
         targetSdk 36
-        versionCode 3
-        versionName '0.2.1'
+        versionCode 4
+        versionName '0.3.0'
         testInstrumentationRunner "io.mirofish.pocket.PocketSmoke"
     }
 }
+dependencies { implementation 'com.tom-roush:pdfbox-android:2.0.27.0' }

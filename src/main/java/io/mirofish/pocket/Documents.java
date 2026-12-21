@@ -1,0 +1,117 @@
+package io.mirofish.pocket;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.net.Uri;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebView;
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader;
+import com.tom_roush.pdfbox.pdmodel.PDDocument;
+import com.tom_roush.pdfbox.text.PDFTextStripper;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import org.json.JSONObject;
+
+final class Documents {
+    static final int READ = 101, WRITE = 102;
+    private final Activity owner;
+    private final WebView page;
+    private String export;
+
+    Documents(Activity owner, WebView page) {
+        this.owner = owner;
+        this.page = page;
+    }
+
+    @JavascriptInterface public void pick() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"text/*", "application/pdf"})
+                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        launch(intent, READ, null);
+    }
+
+    @JavascriptInterface public void save(String data) {
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/plain")
+                .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, "MiroFish.md");
+        launch(intent, WRITE, data);
+    }
+
+    private void launch(Intent intent, int request, String data) {
+        owner.runOnUiThread(() -> {
+            export = data;
+            try {
+                owner.startActivityForResult(intent, request);
+            } catch (android.content.ActivityNotFoundException e) {
+                notifyPage("", "没有找到系统文件选择器");
+            }
+        });
+    }
+
+    private void notifyPage(String text, String message) {
+        String js = "window.documentReply(" + JSONObject.quote(text) + "," + JSONObject.quote(message) + ")";
+        page.post(() -> page.evaluateJavascript(js, null));
+    }
+
+    private String read(Uri uri) throws Exception {
+        if (uri == null || !"content".equals(uri.getScheme())) throw new IOException();
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (InputStream stream = owner.getContentResolver().openInputStream(uri)) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = stream.read(buf)) != -1) {
+                if (bytes.size() + n > 5 * 1024 * 1024) throw new IOException();
+                bytes.write(buf, 0, n);
+            }
+        }
+        byte[] raw = bytes.toByteArray();
+        if (raw.length >= 5 && new String(raw, 0, 5, StandardCharsets.US_ASCII).equals("%PDF-")) {
+            PDFBoxResourceLoader.init(owner.getApplicationContext());
+            try (PDDocument doc = PDDocument.load(raw)) {
+                if (doc.getNumberOfPages() > 80) throw new IOException();
+                return new PDFTextStripper().getText(doc).trim();
+            }
+        }
+        return StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(raw)).toString().trim();
+    }
+
+    void result(int request, Intent data) {
+        String report = export;
+        export = null;
+        if (data == null) { notifyPage("", ""); return; }
+        new Thread(() -> {
+            try {
+                if (request == WRITE) {
+                    if (report == null || !"content".equals(data.getScheme())) throw new IOException();
+                    try (OutputStream output = owner.getContentResolver().openOutputStream(data.getData(), "wt")) {
+                        output.write(report.getBytes(StandardCharsets.UTF_8));
+                    }
+                    notifyPage("", "报告已导出");
+                } else {
+                    android.content.ClipData files = data.getClipData();
+                    int count = files == null ? 1 : files.getItemCount();
+                    if (count > 8) throw new IOException();
+                    StringBuilder result = new StringBuilder();
+                    for (int i = 0; i < count; i++) {
+                        String text = read(files == null ? data.getData() : files.getItemAt(i).getUri());
+                        if (text.isEmpty() || text.indexOf(0) >= 0) throw new IOException();
+                        if (i > 0) result.append("\n\n---\n\n");
+                        result.append(text);
+                        if (result.length() > 10000) {
+                            notifyPage("", "资料超过一万字，请节选后导入");
+                            return;
+                        }
+                    }
+                    notifyPage(result.toString(), "已导入 " + count + " 份资料");
+                }
+            } catch (Exception e) {
+                notifyPage("", request == WRITE ? "导出失败，请重新选择保存位置"
+                        : "无法导入。请选择 UTF-8 文本或带文字的 PDF，单份 ≤ 5 MB、80 页以内，最多 8 份。");
+            }
+        }, "pocket-files").start();
+    }
+}
