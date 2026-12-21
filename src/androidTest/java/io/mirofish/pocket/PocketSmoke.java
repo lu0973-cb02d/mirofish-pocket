@@ -8,14 +8,23 @@ import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.WebView;
+import java.io.ByteArrayInputStream;
+import java.security.KeyStore;
+import java.security.cert.CertificateFactory;
+import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManagerFactory;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 public final class PocketSmoke extends Instrumentation {
     private WebView page;
 
+    private Bundle options;
+
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
+        options = args;
         start();
     }
 
@@ -60,6 +69,27 @@ public final class PocketSmoke extends Instrumentation {
                     + "window.confirm=()=>true; el('start').click(); return true })()");
             await("document.getElementById('progress').textContent.includes('调用失败')"
                     + " && !document.getElementById('start').disabled");
+            // Only this instrumentation process trusts the ephemeral fixture certificate.
+            KeyStore store = KeyStore.getInstance(KeyStore.getDefaultType());
+            store.load(null);
+            byte[] pem = android.util.Base64.decode(options.getString("cert"), android.util.Base64.DEFAULT);
+            store.setCertificateEntry("fixture", CertificateFactory.getInstance("X.509")
+                    .generateCertificate(new ByteArrayInputStream(pem)));
+            TrustManagerFactory trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+            trust.init(store);
+            SSLContext tls = SSLContext.getInstance("TLS");
+            tls.init(null, trust.getTrustManagers(), null);
+            HttpsURLConnection.setDefaultSSLSocketFactory(tls.getSocketFactory());
+            int port = Integer.parseInt(options.getString("port"));
+            await("document.getElementById('base').value='https://127.0.0.1:" + port
+                    + "', document.getElementById('start').click(), true");
+            await("document.getElementById('stream').textContent.includes('reply5')"
+                    + " && document.getElementById('progress').textContent==='已完成'");
+            await("document.getElementById('start').click(), true");
+            await("document.getElementById('progress').textContent.includes('429')"
+                    + " && document.getElementById('stream').textContent.includes('reply5')");
+            await("document.getElementById('question').value='why?', document.getElementById('send').click(), true");
+            await("document.getElementById('stream').textContent.includes('reply7')");
             output.putString("stream", "Pocket smoke passed");
             finish(Activity.RESULT_OK, output);
         } catch (Throwable t) {
