@@ -52,6 +52,7 @@ jobs:
           export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
           mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd -p "$ANDROID_AVD_HOME/pocket.avd" -n pocket -k "system-images;android-33;google_apis;x86_64"
+          echo "hw.keyboard=yes" >> "$ANDROID_AVD_HOME/pocket.avd/config.ini"
           echo "disk.dataPartition.size=2048M" >> "$ANDROID_AVD_HOME/pocket.avd/config.ini"
           "$ANDROID_HOME/emulator/emulator" -avd pocket -no-boot-anim -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -memory 2048 -cores 2 &
           trap 'adb emu kill || true' EXIT
