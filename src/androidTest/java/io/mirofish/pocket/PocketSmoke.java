@@ -1,0 +1,70 @@
+package io.mirofish.pocket;
+
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.content.Intent;
+import android.content.pm.ActivityInfo;
+import android.os.Bundle;
+import android.view.View;
+import android.view.ViewGroup;
+import android.webkit.WebView;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.TimeUnit;
+
+public final class PocketSmoke extends Instrumentation {
+    private WebView page;
+
+    @Override public void onCreate(Bundle args) {
+        super.onCreate(args);
+        start();
+    }
+
+    private WebView find(View view) {
+        if (view instanceof WebView) return (WebView) view;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                WebView child = find(group.getChildAt(i));
+                if (child != null) return child;
+            }
+        }
+        return null;
+    }
+
+    private void await(String expression) throws Exception {
+        for (int i = 0; i < 100; i++) {
+            ArrayBlockingQueue<String> result = new ArrayBlockingQueue<>(1);
+            runOnMainSync(() -> page.evaluateJavascript(expression, result::offer));
+            if ("true".equals(result.poll(5, TimeUnit.SECONDS))) return;
+            Thread.sleep(250);
+        }
+        throw new AssertionError(expression);
+    }
+
+    @Override public void onStart() {
+        Bundle output = new Bundle();
+        try {
+            Intent launch = new Intent(getTargetContext(), Pocket.class);
+            Activity activity = startActivitySync(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            runOnMainSync(() -> page = find(activity.getWindow().getDecorView()));
+            await("document.getElementById('start') && document.getElementById('start').offsetWidth > 0 && typeof window.PocketModel === 'object'");
+            await("document.getElementById('base').value = 'https://127.0.0.1:1', true");
+            for (int orientation : new int[]{ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
+                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT}) {
+                runOnMainSync(() -> activity.setRequestedOrientation(orientation));
+                String compare = orientation == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE ? ">" : "<";
+                await("innerWidth " + compare + " innerHeight && document.getElementById('base').value === 'https://127.0.0.1:1'");
+            }
+            await("(() => { const el = id => document.getElementById(id);"
+                    + "el('model').value='test'; el('key').value='temporary';"
+                    + "window.confirm=()=>true; el('start').click(); return true })()");
+            await("document.getElementById('progress').textContent.includes('调用失败')"
+                    + " && !document.getElementById('start').disabled");
+            output.putString("stream", "Pocket smoke passed");
+            finish(Activity.RESULT_OK, output);
+        } catch (Throwable t) {
+            output.putString("stream", android.util.Log.getStackTraceString(t));
+            finish(Activity.RESULT_CANCELED, output);
+        }
+    }
+}
