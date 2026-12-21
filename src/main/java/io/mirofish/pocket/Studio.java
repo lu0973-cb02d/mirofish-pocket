@@ -148,22 +148,28 @@ final class Studio extends SQLiteOpenHelper {
                     new JSONObject()));
             JSONArray raw = graph.getJSONArray("actors"), actors = new JSONArray();
             HashSet<String> names = new HashSet<>();
-            if (raw.length() != size) throw new JSONException("size");
-            for (int i = 0; i < size; i++) {
+            // Keep the requested budget even if the provider returns surplus or duplicate actors.
+            for (int i = 0; i < raw.length() && actors.length() < size; i++) {
                 JSONObject a = raw.getJSONObject(i);
                 String name = text(a, "name", 20);
-                if (!names.add(name)) throw new JSONException("duplicate");
+                if (!names.add(name)) continue;
                 String source = a.optString("source").trim();
                 if (source.length() > 180 || !p.getString("material").contains(source)) source = "";
                 String kind = a.optString("kind", "角色");
+                String target = a.optString("target", "").trim();
+                if (target.length() > 20 || target.equals(name)) target = "";
                 actors.put(new JSONObject().put("kind", kind.length() > 12 ? "角色" : kind)
                         .put("source", source).put("name", name).put("goal", text(a, "goal", 120))
-                        .put("target", text(a, "target", 20)).put("relation", text(a, "relation", 40)));
+                        .put("target", target).put("relation", a.optString("relation", "").trim()));
             }
+            if (actors.length() < size) throw new IOException("模型只生成了 " + actors.length() + " 个不同角色，请减少人数或更换模型");
+            if (raw.length() != size) p.put("selection", "模型返回 " + raw.length() + " 项，按顺序选取前 " + size + " 个不同角色。");
             for (int i = 0; i < size; i++) {
                 JSONObject a = actors.getJSONObject(i);
-                if (!names.contains(a.getString("target")) || a.getString("target").equals(a.getString("name")))
-                    throw new JSONException("target");
+                String relation = a.getString("relation");
+                if (!names.contains(a.getString("target")) || relation.isEmpty() || relation.length() > 40) {
+                    a.put("target", "").put("relation", "");
+                }
             }
             p.put("actors", actors);
             Knowledge.seed(p, graph);
@@ -180,7 +186,7 @@ final class Studio extends SQLiteOpenHelper {
         JSONObject ctx = social.context(p).put("轮次", round);
         JSONObject result = parse(ask(p, key, "仅扮演指定角色，针对关系对象和上一轮公开行动作出决策。在短消息平台发动态，在论坛回复或发帖。动态 type 可取 post、pass、like、repost、quote、follow、mute。前两项 ref 为0，其余填写可见的他人记录编号。首轮只能 post 或 pass。vote 为对论坛回复目标的投票 -1、0、1，无目标为0。"
                 + "只输出 JSON，格式为 {\"action\":\"动态内容或操作说明，最多300字\",\"forum\":\"论坛观点，最多300字\",\"type\":\"post\",\"ref\":0,\"vote\":0,\"reply\":0,\"memory\":\"留给自己的备忘，最多160字\"}。reply 填要回复的上一轮或更早的记录编号，无则填 0。", ctx));
-        int reply = result.getInt("reply");
+        int reply = result.optInt("reply", 0);
         if (reply < 0 || reply > (round - 1) * size) throw new JSONException("reply");
         JSONObject event = new JSONObject().put("forum", text(result, "forum", 300)).put("reply", reply).put("actor", index).put("round", round)
                 .put("action", text(result, "action", 300)).put("memory", text(result, "memory", 160));

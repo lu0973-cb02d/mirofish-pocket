@@ -84,6 +84,29 @@ public final class PocketSmoke extends Instrumentation {
         throw new AssertionError("No visible Pocket buttons in screen capture");
     }
 
+    private void checkDocuments() throws Exception {
+        String text = "夜间公交";
+        if (!text.equals(Documents.decode(getTargetContext(), text.getBytes(java.nio.charset.StandardCharsets.UTF_8))))
+            throw new AssertionError("UTF-8 import");
+        com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(getTargetContext());
+        java.io.ByteArrayOutputStream data = new java.io.ByteArrayOutputStream();
+        try (com.tom_roush.pdfbox.pdmodel.PDDocument doc = new com.tom_roush.pdfbox.pdmodel.PDDocument()) {
+            com.tom_roush.pdfbox.pdmodel.PDPage sheet = new com.tom_roush.pdfbox.pdmodel.PDPage();
+            doc.addPage(sheet);
+            try (com.tom_roush.pdfbox.pdmodel.PDPageContentStream out =
+                         new com.tom_roush.pdfbox.pdmodel.PDPageContentStream(doc, sheet)) {
+                out.beginText();
+                out.setFont(com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA, 12);
+                out.newLineAtOffset(40, 500);
+                out.showText("Night bus");
+                out.endText();
+            }
+            doc.save(data);
+        }
+        if (!Documents.decode(getTargetContext(), data.toByteArray()).contains("Night bus"))
+            throw new AssertionError("PDF text import");
+    }
+
     @Override public void onStart() {
         Bundle output = new Bundle();
         try {
@@ -92,6 +115,7 @@ public final class PocketSmoke extends Instrumentation {
             runOnMainSync(() -> page = find(activity.getWindow().getDecorView()));
             await("document.getElementById('launch') && document.getElementById('launch').offsetWidth > 0 && typeof window.PocketModel === 'object'");
             int visible = visibleButtonPixels();
+            checkDocuments();
             await("document.getElementById('base').value = 'https://127.0.0.1:1', true");
             for (int orientation : new int[]{ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
                     ActivityInfo.SCREEN_ORIENTATION_PORTRAIT}) {
@@ -131,6 +155,7 @@ public final class PocketSmoke extends Instrumentation {
             await("el('library').querySelector('button') !== null");
             await("el('library').querySelector('button').click(), true");
             await("!el('workspace').hidden && el('graph').querySelectorAll('circle').length===3");
+            await("el('graph').textContent.includes('前 3 个不同角色') && el('graph').textContent.includes('暂无明确')");
             await("el('facts').textContent.includes('社区拟试行夜间公交') && !el('facts').textContent.includes('河道')");
             await("el('news').value='增加班次', el('resume').click(), true");
             await("el('result').textContent.includes('native-report-22') && !el('interview').disabled");

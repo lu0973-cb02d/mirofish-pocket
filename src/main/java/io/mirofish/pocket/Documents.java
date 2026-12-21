@@ -68,9 +68,12 @@ final class Documents {
                 bytes.write(buf, 0, n);
             }
         }
-        byte[] raw = bytes.toByteArray();
+        return decode(owner.getApplicationContext(), bytes.toByteArray());
+    }
+
+    static String decode(android.content.Context context, byte[] raw) throws Exception {
         if (raw.length >= 5 && new String(raw, 0, 5, StandardCharsets.US_ASCII).equals("%PDF-")) {
-            PDFBoxResourceLoader.init(owner.getApplicationContext());
+            PDFBoxResourceLoader.init(context);
             try (PDDocument doc = PDDocument.load(raw)) {
                 if (doc.getNumberOfPages() > 80) throw new IOException();
                 return new PDFTextStripper().getText(doc).trim();

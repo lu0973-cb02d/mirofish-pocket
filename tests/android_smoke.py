@@ -52,10 +52,10 @@ class Model(BaseHTTPRequestHandler):
                         {
                             "name": name,
                             "goal": "goal",
-                            "target": names[(i + 1) % 3],
+                            "target": names[(i + 1) % 3] if i else "",
                             "relation": "合作",
                         }
-                        for i, name in enumerate(names)
+                        for i, name in enumerate([names[0], *names, "多余角色"])
                     ],
                 }
             )

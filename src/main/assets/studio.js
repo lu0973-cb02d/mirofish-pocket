@@ -182,6 +182,7 @@
       parent.appendChild(node)
       return node
     }
+    if (p.selection) add(card, 'small', p.selection)
     const canvas = svg('svg', { viewBox: '0 0 320 280', role: 'img', 'aria-label': '角色关系网络' }, card)
     const points = p.actors.map((a, i) => {
       const angle = i * 2 * Math.PI / p.size
@@ -189,6 +190,7 @@
     })
     points.forEach((a, i) => {
       const b = points[p.actors.findIndex(other => other.name === p.actors[i].target)]
+      if (!b) return
       svg('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: '#83c6bf', 'stroke-width': 2 }, canvas)
     })
     points.forEach((a, i) => {
@@ -202,7 +204,7 @@
       add(entry, 'strong', (i + 1) + '　' + actor.name + ' · ' + actor.kind)
       add(entry, 'p', actor.source ? '资料摘录 · ' + actor.source : '无直接引文 · 模型假设').className = 'hint'
       add(entry, 'p', actor.goal)
-      add(entry, 'small', actor.relation + ' → ' + actor.target)
+      add(entry, 'small', actor.target ? actor.relation + ' → ' + actor.target : '暂无明确的对外关系')
       const notes = p.events.filter(e => e.actor === i)
       if (notes.length) {
         const detail = add(entry, 'details')
@@ -377,7 +379,7 @@
   $('export').onclick = () => {
     const p = project
     const lines = ['# ' + p.title, '## 报告', p.report, '## 角色关系']
-    p.actors.forEach(a => lines.push(a.name + ' · ' + a.goal + ' · ' + a.relation + ' → ' + a.target))
+    p.actors.forEach(a => lines.push(a.name + ' · ' + a.goal + (a.target ? ' · ' + a.relation + ' → ' + a.target : '')))
     lines.push('## 关系证据')
     p.graph.forEach(f => lines.push(f.origin + ' · ' + f.from + ' → ' + (types[f.relation] || f.relation) +
       ' → ' + f.to + (f.quote ? ' · ' + f.quote : '') + (f.record ? ' · #' + f.record : '')))

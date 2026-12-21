@@ -15,6 +15,7 @@ final class Knowledge {
         JSONArray actors = p.getJSONArray("actors");
         for (int i = 0; i < actors.length(); i++) {
             JSONObject actor = actors.getJSONObject(i);
+            if (actor.getString("target").isEmpty()) continue;
             facts.put(edge(actor.getString("name"), actor.getString("relation"), actor.getString("target"), 0)
                     .put("origin", "角色假设"));
         }
