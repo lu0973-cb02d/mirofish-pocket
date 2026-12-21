@@ -2,7 +2,7 @@
 
 **把一段资料变成多轮角色推演，在 Android 上直接向模型追问。**
 
-[下载 Android v0.2.0](https://github.com/lu0973-cb02d/mirofish-pocket/releases/download/v0.2.0/MiroFishPocket-0.2.0.apk) · [发行说明和校验值](https://github.com/lu0973-cb02d/mirofish-pocket/releases/tag/v0.2.0) · [构建状态](https://github.com/lu0973-cb02d/mirofish-pocket/actions/workflows/android.yml) · [反馈问题](https://github.com/lu0973-cb02d/mirofish-pocket/issues)
+[下载 Android v0.2.1](https://github.com/lu0973-cb02d/mirofish-pocket/releases/download/v0.2.1/MiroFishPocket-0.2.1.apk) · [发行说明和校验值](https://github.com/lu0973-cb02d/mirofish-pocket/releases/tag/v0.2.1) · [构建状态](https://github.com/lu0973-cb02d/mirofish-pocket/actions/workflows/android.yml) · [反馈问题](https://github.com/lu0973-cb02d/mirofish-pocket/issues)
 
 手机直接连接你选择的模型服务，无需自建 MiroFish 服务器、安装 Python 或配置 Zep。模型推演需要联网和自己的 API Key，服务商可能收费。
 

@@ -8,6 +8,14 @@ permissions:
   contents: read
 jobs:
   verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {api: 33, image: google_apis, abi: x86_64}
+          - {api: 29, image: default, abi: x86_64}
+          - {api: 26, image: google_apis, abi: x86}
+          - {api: 36, image: google_apis, abi: x86_64}
     runs-on: ubuntu-latest
     steps:
       - name: Fetch the exact event ref into a SHA-256 repository
@@ -29,16 +37,50 @@ jobs:
           packages: platform-tools
       - run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
       - run: npm test
-      - run: bash gradlew assembleDebug lintDebug
+      - run: bash gradlew assembleDebug assembleDebugAndroidTest lintDebug
       - name: Package a test build
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && matrix.api == 33
         working-directory: build/outputs/apk/debug
         run: sha256sum MiroFishPocket-debug.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && matrix.api == 33
         with:
           name: MiroFishPocket-debug
           path: |
             build/outputs/apk/debug/MiroFishPocket-debug.apk
             build/outputs/apk/debug/SHA256SUMS.txt
           if-no-files-found: error
+      - name: Check the Android UI on a disposable emulator
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+        timeout-minutes: 15
+        run: |
+          df -h /
+          sudo chown "$(whoami)" /dev/kvm
+          sdkmanager "emulator" "system-images;android-${{ matrix.api }};${{ matrix.image }};${{ matrix.abi }}"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -p "$ANDROID_AVD_HOME/pocket.avd" -n pocket -k "system-images;android-${{ matrix.api }};${{ matrix.image }};${{ matrix.abi }}"
+          cat >> "$ANDROID_AVD_HOME/pocket.avd/config.ini" <<'EOF'
+          hw.keyboard=yes
+          hw.lcd.width=540
+          hw.lcd.height=1200
+          hw.lcd.density=160
+          EOF
+          echo "disk.dataPartition.size=2048M" >> "$ANDROID_AVD_HOME/pocket.avd/config.ini"
+          "$ANDROID_HOME/emulator/emulator" -avd pocket -no-boot-anim -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -memory 2048 -cores 2 &
+          trap 'adb emu kill || true' EXIT
+          emulator_pid=$!
+          for attempt in {1..60}; do
+            kill -0 "$emulator_pid" || exit 1
+            if adb get-state 2>/dev/null | grep -q device; then break; fi
+            sleep 2
+          done
+          adb get-state
+          until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 3; done
+          adb shell input keyevent 82
+          adb shell wm size
+          adb shell wm density
+          adb shell wm dismiss-keyguard
+          adb shell settings put system screen_off_timeout 600000
+          adb shell dumpsys webviewupdate | head -6
+          python3 tests/android_smoke.py

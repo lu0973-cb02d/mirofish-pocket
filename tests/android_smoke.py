@@ -1,0 +1,78 @@
+"""Exercise the debug app against an ephemeral HTTPS fixture on a disposable AVD."""
+
+import base64
+import json
+import os
+import ssl
+import subprocess
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+
+def adb(*args):
+    return subprocess.check_output(["adb", *args], timeout=180, text=True).strip()
+
+
+class Model(BaseHTTPRequestHandler):
+    def do_POST(self):
+        data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        messages = data["messages"]
+        self.server.calls.append(len(messages))
+        if self.path != "/v1/chat/completions" or data["model"] != "test":
+            return self.send_error(404)
+        if self.headers.get("Authorization") != "Bearer temporary":
+            return self.send_error(401)
+        index = len(self.server.calls)
+        if index == 6:
+            return self.send_error(429)
+        if index == 7 and messages[-2]["content"] != "reply5":
+            return self.send_error(400)
+        answer = {"message": {"content": f"reply{index}"}}
+        body = json.dumps({"choices": [answer]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def run_test(folder):
+    key, cert = folder / "key", folder / "cert"
+    subprocess.run([
+        "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+        "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1",
+        "-keyout", key, "-out", cert,
+    ], check=True, stderr=subprocess.PIPE)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, key)
+    with ThreadingHTTPServer(("127.0.0.1", 0), Model) as server:
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+        server.calls = []
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        port = f"tcp:{server.server_port}"
+        adb("reverse", port, port)
+        try:
+            result = adb(
+                "shell", "am", "instrument", "-w", "-e", "port", str(server.server_port),
+                "-e", "diagnostics", os.environ.get("GITHUB_ACTIONS", "false"),
+                "-e", "cert", base64.b64encode(cert.read_bytes()).decode(),
+                "io.mirofish.pocket.test/io.mirofish.pocket.PocketSmoke",
+            )
+            print(result, server.calls)
+            if "Pocket smoke passed" not in result or server.calls != [2, 4, 6, 8, 10, 2, 12]:
+                raise RuntimeError("Android regression checks failed")
+        finally:
+            server.shutdown()
+            adb("reverse", "--remove", port)
+
+
+if __name__ == "__main__":
+    if adb("shell", "getprop", "ro.kernel.qemu") != "1":
+        raise RuntimeError("Use a disposable Android emulator")
+    for directory in ("debug", "androidTest/debug"):
+        apk, = (Path("build/outputs/apk") / directory).glob("*.apk")
+        print(adb("install", "-r", str(apk)))
+    with tempfile.TemporaryDirectory() as tmp:
+        run_test(Path(tmp))

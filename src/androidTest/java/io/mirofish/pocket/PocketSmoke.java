@@ -1,0 +1,135 @@
+package io.mirofish.pocket;
+
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.content.Intent;
+import android.content.pm.ActivityInfo;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.os.Bundle;
+import android.view.View;
+import android.view.ViewGroup;
+import android.webkit.WebView;
+import java.io.ByteArrayInputStream;
+import java.security.KeyStore;
+import java.security.cert.CertificateFactory;
+import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManagerFactory;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.TimeUnit;
+
+public final class PocketSmoke extends Instrumentation {
+    private WebView page;
+
+    private Bundle options;
+
+    @Override public void onCreate(Bundle args) {
+        super.onCreate(args);
+        options = args;
+        start();
+    }
+
+    private WebView find(View view) {
+        if (view instanceof WebView) return (WebView) view;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                WebView child = find(group.getChildAt(i));
+                if (child != null) return child;
+            }
+        }
+        return null;
+    }
+
+    private void await(String expression) throws Exception {
+        for (int i = 0; i < 100; i++) {
+            ArrayBlockingQueue<String> result = new ArrayBlockingQueue<>(1);
+            runOnMainSync(() -> page.evaluateJavascript(expression, result::offer));
+            if ("true".equals(result.poll(5, TimeUnit.SECONDS))) return;
+            Thread.sleep(250);
+        }
+        throw new AssertionError(expression);
+    }
+
+    // DOM layout alone cannot detect a blank composited WebView.
+    private int visibleButtonPixels() throws Exception {
+        android.app.UiAutomation automation = getUiAutomation();
+        for (int attempt = 0; attempt < 20; attempt++) {
+            Thread.sleep(500);
+            Bitmap shot = automation.takeScreenshot();
+            if (shot == null) continue;
+            Bitmap frame = shot.copy(Bitmap.Config.ARGB_8888, false);
+            shot.recycle();
+            int count = 0;
+            for (int y = 0; y < frame.getHeight(); y += 4) {
+                for (int x = 0; x < frame.getWidth(); x += 4) {
+                    int pixel = frame.getPixel(x, y);
+                    if (Math.abs(Color.red(pixel) - 17) < 8
+                            && Math.abs(Color.green(pixel) - 97) < 8
+                            && Math.abs(Color.blue(pixel) - 79) < 8) count++;
+                }
+            }
+            if (attempt == 19 && count < 500
+                    && "true".equals(options.getString("diagnostics"))) {
+                // Only the default sample page on a disposable CI device, before input.
+                java.io.ByteArrayOutputStream data = new java.io.ByteArrayOutputStream();
+                Bitmap.createScaledBitmap(frame, 180, 400, true).compress(Bitmap.CompressFormat.PNG, 100, data);
+                throw new AssertionError("Missing buttons, screenshot=" + android.util.Base64.encodeToString(
+                        data.toByteArray(), android.util.Base64.NO_WRAP));
+            }
+            frame.recycle();
+            if (count >= 500) return count;
+        }
+        throw new AssertionError("No visible Pocket buttons in screen capture");
+    }
+
+    @Override public void onStart() {
+        Bundle output = new Bundle();
+        try {
+            Intent launch = new Intent(getTargetContext(), Pocket.class);
+            Activity activity = startActivitySync(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            runOnMainSync(() -> page = find(activity.getWindow().getDecorView()));
+            await("document.getElementById('start') && document.getElementById('start').offsetWidth > 0 && typeof window.PocketModel === 'object'");
+            int visible = visibleButtonPixels();
+            await("document.getElementById('base').value = 'https://127.0.0.1:1', true");
+            for (int orientation : new int[]{ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
+                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT}) {
+                runOnMainSync(() -> activity.setRequestedOrientation(orientation));
+                String compare = orientation == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE ? ">" : "<";
+                await("innerWidth " + compare + " innerHeight && document.getElementById('base').value === 'https://127.0.0.1:1'");
+            }
+            await("(() => { const el = id => document.getElementById(id);"
+                    + "el('model').value='test'; el('key').value='temporary';"
+                    + "window.confirm=()=>true; el('start').click(); return true })()");
+            await("document.getElementById('progress').textContent.includes('调用失败')"
+                    + " && !document.getElementById('start').disabled");
+            // Only this instrumentation process trusts the ephemeral fixture certificate.
+            KeyStore store = KeyStore.getInstance(KeyStore.getDefaultType());
+            store.load(null);
+            byte[] pem = android.util.Base64.decode(options.getString("cert"), android.util.Base64.DEFAULT);
+            store.setCertificateEntry("fixture", CertificateFactory.getInstance("X.509")
+                    .generateCertificate(new ByteArrayInputStream(pem)));
+            TrustManagerFactory trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+            trust.init(store);
+            SSLContext tls = SSLContext.getInstance("TLS");
+            tls.init(null, trust.getTrustManagers(), null);
+            HttpsURLConnection.setDefaultSSLSocketFactory(tls.getSocketFactory());
+            int port = Integer.parseInt(options.getString("port"));
+            await("document.getElementById('base').value='https://127.0.0.1:" + port
+                    + "', document.getElementById('start').click(), true");
+            await("document.getElementById('stream').textContent.includes('reply5')"
+                    + " && document.getElementById('progress').textContent==='已完成'");
+            await("document.getElementById('start').click(), true");
+            await("document.getElementById('progress').textContent.includes('429')"
+                    + " && document.getElementById('stream').textContent.includes('reply5')");
+            await("document.getElementById('question').value='why?', document.getElementById('send').click(), true");
+            await("document.getElementById('stream').textContent.includes('reply7')");
+            output.putString("stream", "Pocket smoke passed, button samples=" + visible);
+            finish(Activity.RESULT_OK, output);
+        } catch (Throwable t) {
+            output.putString("stream", android.util.Log.getStackTraceString(t));
+            finish(Activity.RESULT_CANCELED, output);
+        }
+    }
+}
