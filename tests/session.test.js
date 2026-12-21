@@ -48,3 +48,32 @@ test('invalid new input preserves the previous report', async () => {
   await fields.start.onclick()
   assert.match(fields.stream.textContent, /saved/)
 })
+
+test('a failed restart restores the previous conversation for follow-up', async () => {
+  const { window, fields, calls } = session()
+  const run = fields.start.onclick()
+  await fields.start.onclick()
+  assert.equal(calls.length, 1)
+  for (const reply of ['roles', 'one', 'two', 'three', 'report']) {
+    window.modelReply(reply, '')
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  await run
+  assert.equal(fields.progress.textContent, '已完成')
+  const saved = fields.stream.textContent
+  fields.material.value = 'different scenario'
+  const restart = fields.start.onclick()
+  window.modelReply('', 'HTTP 429')
+  await restart
+  assert.equal(fields.stream.textContent, saved)
+  assert.equal(fields.follow.hidden, false)
+  fields.question = { value: 'why?' }
+  const follow = fields.send.onclick()
+  const history = calls.at(-1).messages
+  assert.equal(history.at(-2).content, 'report')
+  assert.equal(history.at(-1).content, 'why?')
+  assert.ok(history.every(message => !message.content.includes('different scenario')))
+  window.modelReply('response', '')
+  await follow
+  assert.match(fields.stream.textContent, /response/)
+})
