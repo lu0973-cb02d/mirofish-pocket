@@ -1,33 +1,58 @@
 # MiroFish Pocket
 
-Android 手机直连兼容 OpenAI Chat Completions 的模型服务。手机负责组织请求、保留本次上下文、展示推演和采访结果。模型在所选服务商运行，需要联网，使用服务可能收费。
+**把一段资料变成多轮角色推演，在 Android 上直接向模型追问。**
 
-独立项目，包名 `io.mirofish.pocket`。无需安装 MiroFish 服务器、Python 或 Zep。需要自托管、持久化项目、独立工作区或 OASIS 推演时，请看另一个项目 [MiroFish Server App](https://github.com/lu0973-cb02d/mirofish-server-app)。
+[下载 Android v0.2.0](https://github.com/lu0973-cb02d/mirofish-pocket/releases/download/v0.2.0/MiroFishPocket-0.2.0.apk) · [发行说明和校验值](https://github.com/lu0973-cb02d/mirofish-pocket/releases/tag/v0.2.0) · [构建状态](https://github.com/lu0973-cb02d/mirofish-pocket/actions/workflows/android.yml) · [反馈问题](https://github.com/lu0973-cb02d/mirofish-pocket/issues)
 
-[Android 构建与测试](https://github.com/lu0973-cb02d/mirofish-pocket/actions/workflows/android.yml) · [反馈问题](https://github.com/lu0973-cb02d/mirofish-pocket/issues)
+手机直接连接你选择的模型服务，无需自建 MiroFish 服务器、安装 Python 或配置 Zep。模型推演需要联网和自己的 API Key，服务商可能收费。
 
-## 开始推演
+<img src="docs/pocket.png" width="285" alt="手机界面预览，包含模型设置、夜间公交示例和轮数选择">
 
-1. 从上方构建页面选择成功的 main 运行，在 Artifacts 下载并解压调试包（需登录 GitHub），或按下方步骤自行构建。安装后填写可信的 HTTPS 模型地址、模型 ID 和 API Key。地址支持域名、以 /v1 结尾的地址或完整的 /chat/completions 路径。
-2. 粘贴文字资料并选择 1、3 或 5 轮互动，核对目标地址和最多调用次数。
-3. 第一次调用提取角色和关系，随后每轮调用一次模型模拟多个角色，最后生成总结。追问或采访每次再调用一次。
-4. 点击清空会话或关闭页面结束。切换地址时需重新输入密钥。请勿将真实密钥、个人资料或推演内容附到公开 Issue 中。
+## 试一次夜间公交听证会
 
-密钥只用于本次 HTTPS 请求，不写入应用本地存储。资料、历史对话和问题会发给模型服务商。当前没有文件解析、持久化图数据库、独立智能体运行环境或后台任务。切换到后台后系统可能终止会话。推演是模型根据输入生成的假设，不代表真实预测。
+1. 在 Android 8.0 或更新版本上安装 APK，保持系统 WebView 更新。若装过同包名的调试版，先保存所需内容，再卸载调试版。卸载会清除本地数据。
+2. 填写兼容 OpenAI Chat Completions 的 HTTPS 服务地址、模型 ID 和 API Key。地址可用域名、以 `/v1` 结尾的地址或完整的 `/chat/completions` 路径。模型需要支持非流式文本回复和 `max_tokens` 参数。
+3. 保留示例资料，先选 1 轮。点「生成角色并推演」，核对服务地址和调用次数后确认。
+4. 阅读模型提取的角色和关系、各方行动及总结报告。再试着问「请运营方说明，如果夜间上座率只有两成，会如何调整路线？」。
 
-应用内折叠的离线演示仅计算输入分数与角色关系，单独保留最近一次演示输入。不会在模型出错时自动切换到演示。
+| 选择 | 角色与关系 | 互动 | 总结 | 合计请求 |
+| --- | ---: | ---: | ---: | ---: |
+| 1 轮 | 1 | 1 | 1 | 3 |
+| 3 轮 | 1 | 3 | 1 | 5 |
+| 5 轮 | 1 | 5 | 1 | 7 |
 
-## 构建
+每次追问另发 1 次请求。后续请求会携带已有对话，轮数越多，输入量通常越大。「当前请求后停止」会阻止后续轮次，已发出的请求仍可能计费。
 
-使用 Node 22、JDK 17 或 21、Android SDK 36。最低 Android 8，需要支持现代 JavaScript 的系统 WebView。
+## 数据和能力边界
 
-~~~sh
+- API Key 用于本次 HTTPS 请求，不写入应用本地存储。资料和对话将发送给所选服务商，请核对域名并使用脱敏材料。
+- 输入支持最多 10,000 个字符。模型会话仅在当前页面保留，清空或重载页面后不能恢复。切到后台也可能被系统回收。
+- 由一个模型在同一上下文中模拟多个角色，关系以文字呈现。结果适合探索假设，不能作为真实预测。
+- 折叠的离线规则演示仅计算分数，会保存最近一次演示输入。模型请求失败时不会自动切换到它。
+- 需要文档上传、持久化图谱、OASIS 推演、后台任务和团队工作区时，请看独立维护的 [MiroFish Server App](https://github.com/lu0973-cb02d/mirofish-server-app)。
+
+## 常见问题
+
+- **HTTP 401 或 403**　核对密钥、服务地址和模型访问权限。不要在 Issue 中粘贴密钥。
+- **HTTP 404**　核对服务商的完整 Chat Completions 路径，尤其是自定义前缀。
+- **HTTP 429**　检查额度和请求频率，等待后减少互动轮数再试。
+- **没有返回文本**　请确认服务返回非流式的 `choices[0].message.content` 文本。
+
+## 校验与构建
+
+包名为 `io.mirofish.pocket`。正式版签名证书的 SHA-256 指纹如下，文件校验值另见每次发行的 SHA256SUMS.txt。
+
+```text
+b7e252626f8b96a05690a46db63b91e1e4c398bcac6589137978c76e8e8034dd
+```
+
+开发环境使用 JDK 17、Node.js 22 和 Android SDK 36。设置 ANDROID_HOME 后运行以下命令。
+
+```sh
+git clone https://github.com/lu0973-cb02d/mirofish-pocket.git
+cd mirofish-pocket
 npm test
 ./gradlew assembleDebug lintDebug
-~~~
+```
 
-调试包位于 build/outputs/apk/debug/。正式发布需要独立签名。模型调用桥接仅在 Android 可用。单元测试使用模拟调用，不消耗 API 额度。
-
-## 许可
-
-本项目采用 [MIT](LICENSE)。Gradle Wrapper 保留其原有许可声明。
+单元测试使用模拟调用，不消耗 API 额度。调试包位于 `build/outputs/apk/debug/`。运行 `./gradlew assembleRelease` 生成未签名发行包，自行分发时请使用自己的签名。项目使用 [MIT 许可证](LICENSE)，Gradle Wrapper 保留其原有许可声明。

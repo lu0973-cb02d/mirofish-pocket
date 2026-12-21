@@ -1,0 +1,45 @@
+name: Publish signed Pocket APK
+on:
+  push:
+    branches: [main]
+    paths: ['release-notes/*.json']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: pocket-publish
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch the source for this release
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git fetch --depth=1 --no-tags origin "$GITHUB_REF"
+          test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Verify signed binary and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(jq -er .version release-notes/current.json)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          grep -Fq "versionName '$version'" build.gradle
+          blob=$(jq -er .blob release-notes/current.json)
+          checksum=$(jq -er .sha256 release-notes/current.json)
+          [[ "$blob" =~ ^[a-f0-9]{64}$ && "$checksum" =~ ^[a-f0-9]{64}$ ]]
+          apk="MiroFishPocket-$version.apk"
+          gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/git/blobs/$blob" > "$apk"
+          printf '%s  %s\n' "$checksum" "$apk" > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$tools/apksigner" verify --print-certs "$apk" > signer.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: b7e252626f8b96a05690a46db63b91e1e4c398bcac6589137978c76e8e8034dd' signer.txt
+          "$tools/aapt" dump badging "$apk" > package.txt
+          grep -F "package: name='io.mirofish.pocket'" package.txt
+          grep -F "versionName='$version'" package.txt
+          gh release create "v$version" "$apk" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "MiroFish Pocket $version" --notes-file "release-notes/v$version.md"
