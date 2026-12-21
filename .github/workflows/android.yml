@@ -46,12 +46,20 @@ jobs:
         if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
         timeout-minutes: 15
         run: |
+          df -h /
           sudo chown "$(whoami)" /dev/kvm
           sdkmanager "emulator" "system-images;android-33;google_apis;x86_64"
           echo no | avdmanager create avd -n pocket -k "system-images;android-33;google_apis;x86_64"
-          "$ANDROID_HOME/emulator/emulator" -avd pocket -no-window -no-audio -no-snapshot -gpu swiftshader_indirect > /tmp/pocket-emulator.log 2>&1 &
+          echo "disk.dataPartition.size=2048M" >> "$HOME/.android/avd/pocket.avd/config.ini"
+          "$ANDROID_HOME/emulator/emulator" -avd pocket -no-boot-anim -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -memory 2048 -cores 2 &
           trap 'adb emu kill || true' EXIT
-          adb wait-for-device
+          emulator_pid=$!
+          for attempt in {1..60}; do
+            kill -0 "$emulator_pid" || exit 1
+            if adb get-state 2>/dev/null | grep -q device; then break; fi
+            sleep 2
+          done
+          adb get-state
           until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 3; done
           adb shell input keyevent 82
           adb shell wm size 540x1200
