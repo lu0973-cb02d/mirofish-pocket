@@ -34,6 +34,20 @@ class Model(BaseHTTPRequestHandler):
         if index == 8:
             reply = json.dumps(
                 {
+                    "facts": [
+                        {
+                            "from": "社区",
+                            "relation": "试行",
+                            "to": "夜间公交",
+                            "quote": "社区拟试行夜间公交",
+                        },
+                        {
+                            "from": "社区",
+                            "relation": "缺失",
+                            "to": "河道",
+                            "quote": "社区河道",
+                        },
+                    ],
                     "actors": [
                         {
                             "name": name,
@@ -42,7 +56,7 @@ class Model(BaseHTTPRequestHandler):
                             "relation": "合作",
                         }
                         for i, name in enumerate(names)
-                    ]
+                    ],
                 }
             )
         elif index == 12:
@@ -57,6 +71,7 @@ class Model(BaseHTTPRequestHandler):
                 )
             elif index in (20, 21, 22):
                 assert context["命中数量"] == 3
+                assert any(e["origin"] == "模拟行动" for e in context["图谱证据"])
                 assert len(context["全局统计"]) == 3
                 assert "private" not in messages[1]["content"]
                 reply = f"native-report-{index}"

@@ -45,7 +45,8 @@ final class Research {
         for (int i = 0; i < events.length(); i++) {
             if (include[i] || hits.isEmpty()) selected.put(events.getJSONObject(i));
         }
-        return source.put("公开记录", selected).put("命中数量", hits.size())
+        return source.put("图谱证据", Knowledge.lookup(project, query))
+                .put("公开记录", selected).put("命中数量", hits.size())
                 .put("全局统计", stats).put("当前章节", section);
     }
 

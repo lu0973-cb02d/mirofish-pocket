@@ -144,7 +144,7 @@ final class Studio extends SQLiteOpenHelper {
         if (!p.has("actors")) {
             JSONObject graph = parse(ask(p, key, "分析资料中的实体与关系，区分个人、群体与机构。抽取恰好" + size + "个不同角色，给每个角色一个主要关系。"
                     + "只输出 JSON，格式为 {\"actors\":[{\"name\":\"名称，最多20字\",\"goal\":\"目标及背景，最多120字\",\"kind\":\"实体类型\",\"source\":\"逐字摘录原文证据，假设留空\","
-                    + "\"target\":\"另一角色的完整名称\",\"relation\":\"关系，最多40字\"}]}。每个 target 都须出现在 name 列表。",
+                    + "\"target\":\"另一角色的完整名称\",\"relation\":\"关系，最多40字\"}]}。每个 target 都须出现在 name 列表。另在顶层提供 facts 数组，抽取最多8条原文关系，元素含 from、relation、to、quote 四个字符串。quote 是逐字引文，须同时包含 from 和 to，可包括地点、事件和机构。",
                     new JSONObject()));
             JSONArray raw = graph.getJSONArray("actors"), actors = new JSONArray();
             HashSet<String> names = new HashSet<>();
@@ -166,6 +166,7 @@ final class Studio extends SQLiteOpenHelper {
                     throw new JSONException("target");
             }
             p.put("actors", actors);
+            Knowledge.seed(p, graph);
             return;
         }
         JSONArray events = p.getJSONArray("events");
@@ -181,8 +182,10 @@ final class Studio extends SQLiteOpenHelper {
                 + "只输出 JSON，格式为 {\"action\":\"动态内容或操作说明，最多300字\",\"forum\":\"论坛观点，最多300字\",\"type\":\"post\",\"ref\":0,\"vote\":0,\"reply\":0,\"memory\":\"留给自己的备忘，最多160字\"}。reply 填要回复的上一轮或更早的记录编号，无则填 0。", ctx));
         int reply = result.getInt("reply");
         if (reply < 0 || reply > (round - 1) * size) throw new JSONException("reply");
-        social.record(result, new JSONObject().put("forum", text(result, "forum", 300)).put("reply", reply).put("actor", index).put("round", round)
-                .put("action", text(result, "action", 300)).put("memory", text(result, "memory", 160)));
+        JSONObject event = new JSONObject().put("forum", text(result, "forum", 300)).put("reply", reply).put("actor", index).put("round", round)
+                .put("action", text(result, "action", 300)).put("memory", text(result, "memory", 160));
+        social.record(result, event);
+        Knowledge.remember(p, event);
     }
 
     private static void interview(JSONObject p, JSONObject input, String key) throws Exception {
@@ -196,7 +199,11 @@ final class Studio extends SQLiteOpenHelper {
             if (item.getInt("actor") == actor) own.put(item);
         }
         JSONObject evidence = new Social(p, actor).context(p);
-        if (actor == -1) evidence.put("报告", p.getString("report"));
+        if (actor == -1) {
+            JSONArray matches = Knowledge.lookup(p, question);
+            if (matches.length() == 0) matches = Knowledge.lookup(p, "");
+            evidence.put("报告", p.getString("report")).put("图谱证据", matches);
+        }
         String answer = ask(p, key, actor == -1 ? "作为报告分析师回答问题，引用公开记录的编号，并说明不确定性。" : "以指定角色第一人称回答采访问题，结合自己的行动和记忆。用纯文本，不超过500字。",
                 evidence.put("采访记录", own).put("问题", question));
         history.put(new JSONObject().put("actor", actor).put("question", question).put("answer", answer));

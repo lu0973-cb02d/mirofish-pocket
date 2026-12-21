@@ -142,6 +142,36 @@
     document.querySelectorAll('[data-view]').forEach(btn => btn.classList.toggle('active', btn.dataset.view === view))
   }
   document.querySelectorAll('[data-view]').forEach(btn => { btn.onclick = () => showView(btn.dataset.view) })
+  function evidence(p, panel) {
+    const card = add(panel, 'section')
+    add(card, 'h2', '关系证据')
+    const input = add(card, 'input')
+    input.placeholder = '查找实体、关系或原文'
+    input.type = 'search'
+    const round = add(card, 'select')
+    round.setAttribute('aria-label', '图谱时间线')
+    round.add(new Option('全部轮次', -1))
+    round.add(new Option('初始资料与假设', 0))
+    for (let n = 1; n <= p.rounds; n++) round.add(new Option('第 ' + n + ' 轮行动', n))
+    const list = add(card, 'div')
+    list.id = 'facts'
+    const draw = () => {
+      list.textContent = ''
+      for (const f of p.graph) {
+        if (+round.value !== -1 && f.round !== +round.value) continue
+        const rel = f.origin === '模拟行动' ? (types[f.relation] || f.relation) : f.relation
+        const line = f.from + ' → ' + rel + ' → ' + f.to
+        if (!(line + (f.quote || '')).toLowerCase().includes(input.value.trim().toLowerCase())) continue
+        const row = add(list, 'div')
+        add(row, 'p', line)
+        add(row, 'small', f.origin + (f.record ? ' · 第 ' + f.round + ' 轮 #' + f.record + ' → #' + f.target : ''))
+        if (f.quote) add(row, 'p', '「' + f.quote + '」').className = 'hint'
+      }
+      if (!list.children.length) list.textContent = '没有匹配的关系'
+    }
+    input.oninput = round.onchange = draw
+    draw()
+  }
   function graph(p) {
     const panel = $('graph')
     panel.textContent = ''
@@ -166,6 +196,7 @@
       svg('text', { x: a.x, y: a.y + 4, 'text-anchor': 'middle' }, canvas).textContent = i + 1
       svg('text', { x: a.x, y: a.y + 34, 'text-anchor': 'middle' }, canvas).textContent = [...p.actors[i].name].slice(0, 6).join('')
     })
+    evidence(p, panel)
     p.actors.forEach((actor, i) => {
       const entry = add(panel, 'section')
       add(entry, 'strong', (i + 1) + '　' + actor.name + ' · ' + actor.kind)
@@ -347,6 +378,9 @@
     const p = project
     const lines = ['# ' + p.title, '## 报告', p.report, '## 角色关系']
     p.actors.forEach(a => lines.push(a.name + ' · ' + a.goal + ' · ' + a.relation + ' → ' + a.target))
+    lines.push('## 关系证据')
+    p.graph.forEach(f => lines.push(f.origin + ' · ' + f.from + ' → ' + (types[f.relation] || f.relation) +
+      ' → ' + f.to + (f.quote ? ' · ' + f.quote : '') + (f.record ? ' · #' + f.record : '')))
     lines.push('## 行动记录')
     p.news.forEach(n => lines.push('第 ' + n.round + ' 轮新增事件：' + n.text))
     p.events.forEach((e, i) => lines.push('#' + (i + 1) + ' 第 ' + e.round + ' 轮 · ' + person(p, e.actor) +
