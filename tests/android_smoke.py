@@ -52,8 +52,15 @@ class Model(BaseHTTPRequestHandler):
             if index == 19:
                 assert len(context["公开记录"]) == 9
                 assert "private" not in messages[1]["content"]
-                reply = "native-report"
-            elif index == 20:
+                reply = json.dumps(
+                    {"sections": [{"title": name, "query": name} for name in names]}
+                )
+            elif index in (20, 21, 22):
+                assert context["命中数量"] == 3
+                assert len(context["全局统计"]) == 3
+                assert "private" not in messages[1]["content"]
+                reply = f"native-report-{index}"
+            elif index == 23:
                 assert context["指定角色"]["name"] == names[1]
                 assert context["个人记忆"] == ["private1"] * 3
                 reply = "actor-answer"
@@ -62,7 +69,17 @@ class Model(BaseHTTPRequestHandler):
                 actor, turn = offset % 3, offset // 3
                 assert context["指定角色"]["name"] == names[actor]
                 assert context["个人记忆"] == [f"private{actor}"] * turn
-                assert len(context["公开记录"]) == turn * 3
+                if turn == 2 and actor == 0:
+                    assert len(context["公开记录"]) == 4
+                    assert all(row["角色"] != names[1] for row in context["公开记录"])
+                else:
+                    assert len(context["公开记录"]) == turn * 3
+                if turn == 2 and actor == 1:
+                    assert context["公开记录"][0]["角色"] == names[2]
+                    target = next(
+                        row for row in context["公开记录"] if row["编号"] == 1
+                    )
+                    assert target["论坛得票"] == 1 and target["传播分"] == 2
                 if turn:
                     assert context["外部事件"][0]["text"] == "增加班次"
                 reply = json.dumps(
@@ -70,6 +87,11 @@ class Model(BaseHTTPRequestHandler):
                         "action": "action",
                         "forum": "post",
                         "reply": int(turn > 0),
+                        "type": ["mute", "follow", "repost"][actor]
+                        if turn == 1
+                        else "post",
+                        "ref": [2, 3, 1][actor] if turn == 1 else 0,
+                        "vote": int(turn == 1 and actor == 2),
                         "memory": f"private{actor}",
                     }
                 )
@@ -134,7 +156,7 @@ def run_test(folder):
             print(result, server.calls)
             if (
                 "Pocket smoke passed" not in result
-                or server.calls != [2, 4, 6, 8, 10, 2, 12] + [2] * 13
+                or server.calls != [2, 4, 6, 8, 10, 2, 12] + [2] * 16
             ):
                 raise RuntimeError("Android regression checks failed")
         finally:

@@ -72,3 +72,4 @@ summary{cursor:pointer;color:#006f67}
  .seg button{font-size:13px}
 }
 @media(min-width:600px){.hero svg{right:0}.hero div{padding-left:30px}}
+#stats{background:#e7f6f2;padding:10px;border-radius:10px;color:#036e63;font-size:13px}

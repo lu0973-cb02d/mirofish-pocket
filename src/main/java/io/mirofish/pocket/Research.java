@@ -1,0 +1,89 @@
+package io.mirofish.pocket;
+
+import java.util.ArrayList;
+import java.util.List;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/** Typed local tools. A proposed query can only read this project's public data. */
+final class Research {
+    static JSONObject collect(JSONObject project, JSONObject section) throws JSONException {
+        JSONObject source = new Social(project, -1).context(project);
+        JSONArray events = source.getJSONArray("公开记录");
+        JSONArray actors = source.getJSONArray("关系图");
+        JSONArray selected = new JSONArray(), stats = new JSONArray();
+        String query = section.getString("query");
+        List<Integer> hits = new ArrayList<>();
+        int[] comments = new int[actors.length()];
+        int[] shares = new int[actors.length()];
+        int[] reactions = new int[actors.length()];
+        for (int i = 0; i < events.length(); i++) {
+            JSONObject event = events.getJSONObject(i);
+            int author = i % actors.length();
+            if (event.getInt("回复") > 0) comments[author]++;
+            String type = event.optString("动态类型");
+            if ("quote".equals(type) || "repost".equals(type)) shares[author]++;
+            reactions[author] += event.getInt("传播分");
+            if (event.getString("角色").contains(query) || event.getString("论坛").contains(query)
+                    || event.optString("动态").contains(query)) hits.add(i);
+        }
+        for (int i = 0; i < actors.length(); i++) {
+            stats.put(new JSONObject().put("角色", actors.getJSONObject(i).getString("name"))
+                    .put("论坛回复", comments[i]).put("转发及引用", shares[i]).put("传播分", reactions[i]));
+        }
+        // Include both ends of a reply or quote and retain original record numbers.
+        boolean[] include = new boolean[events.length()];
+        for (int i : hits) {
+            include[i] = true;
+            JSONObject row = events.getJSONObject(i);
+            for (String field : new String[]{"回复", "关联"}) {
+                int parent = row.optInt(field);
+                if (parent > 0) include[parent - 1] = true;
+            }
+        }
+        for (int i = 0; i < events.length(); i++) {
+            if (include[i] || hits.isEmpty()) selected.put(events.getJSONObject(i));
+        }
+        return source.put("公开记录", selected).put("命中数量", hits.size())
+                .put("全局统计", stats).put("当前章节", section);
+    }
+
+    static JSONArray outline(String response) throws JSONException {
+        JSONArray plan = Studio.parse(response).getJSONArray("sections");
+        if (plan.length() != 3) throw new JSONException("sections");
+        JSONArray clean = new JSONArray();
+        for (int i = 0; i < 3; i++) {
+            JSONObject item = plan.getJSONObject(i);
+            clean.put(new JSONObject().put("title", Studio.text(item, "title", 48))
+                    .put("query", Studio.text(item, "query", 32)));
+        }
+        return clean;
+    }
+
+    static void write(JSONObject project, String key) throws Exception {
+        if (!project.has("plan")) {
+            String response = Studio.ask(project, key,
+                    "为推演报告规划恰好三节，分别覆盖关键转折、观点传播、风险与验证。每节指定一个在公开记录中出现的角色全名或关键词用于检索。"
+                    + "只输出 JSON，格式为 {\"sections\":[{\"title\":\"章节标题\",\"query\":\"检索词\"}]}。",
+                    new Social(project, -1).context(project));
+            project.put("plan", outline(response)).put("sections", new JSONArray());
+            return;
+        }
+        JSONArray plan = project.getJSONArray("plan"), sections = project.getJSONArray("sections");
+        JSONObject current = plan.getJSONObject(sections.length());
+        JSONObject evidence = collect(project, current).put("报告提纲", plan);
+        String text = Studio.ask(project, key, "只撰写当前章节正文，引用公开记录编号和轮次，解释统计含义。"
+                + "检索无匹配时提供全量记录。说明证据缺口，不编造事实。使用中文纯文本。", evidence);
+        sections.put(new JSONObject().put("title", current.getString("title")).put("text", text)
+                .put("query", current.getString("query")).put("hits", evidence.getInt("命中数量")));
+        if (sections.length() == plan.length()) {
+            StringBuilder report = new StringBuilder();
+            for (int i = 0; i < sections.length(); i++) {
+                JSONObject part = sections.getJSONObject(i);
+                report.append(part.getString("title")).append("\n\n").append(part.getString("text")).append("\n\n");
+            }
+            project.put("report", report.toString().trim());
+        }
+    }
+}

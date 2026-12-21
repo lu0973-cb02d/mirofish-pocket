@@ -9,6 +9,19 @@ import android.widget.FrameLayout;
 
 public class Pocket extends Activity {
     private Documents documents;
+    private WebView page;
+
+    // Legacy back events on API 26–32. Newer Android uses the dispatcher below.
+    @android.annotation.SuppressLint("GestureBackNavigation")
+    @Override public void onBackPressed() {
+        navigateBack();
+    }
+
+    private void navigateBack() {
+        page.evaluateJavascript("typeof window.pocketBack === 'function' && window.pocketBack()", result -> {
+            if (!"true".equals(result)) finish();
+        });
+    }
 
     @Override protected void onActivityResult(int request, int result, android.content.Intent data) {
         super.onActivityResult(request, result, data);
@@ -30,13 +43,17 @@ public class Pocket extends Activity {
         super.onCreate(state);
         FrameLayout frame = new FrameLayout(this);
         frame.setFitsSystemWindows(true);
-        WebView page = new WebView(this);
+        page = new WebView(this);
         // Legacy WebViews can lay out the document but composite a blank surface.
         if (needsSoftwareRendering(WebView.getCurrentWebViewPackage())) {
             page.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
         }
         frame.addView(page);
         setContentView(frame);
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::navigateBack);
+        }
         page.getSettings().setJavaScriptEnabled(true);
         page.getSettings().setDomStorageEnabled(true);
         page.getSettings().setBlockNetworkLoads(true);

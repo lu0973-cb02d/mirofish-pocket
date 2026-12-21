@@ -89,11 +89,12 @@
 <div id="continuation"><textarea rows="2" id="news" maxlength="500" placeholder="可选 · 下一轮新增事件"></textarea><button id="resume">继续推演</button></div></section>
 <div class="seg" id="views"><button data-view="graph">角色关系</button><button data-view="feed">动态</button><button data-view="analysis">报告</button><button data-view="chat">采访</button></div>
 <div id="graph"></div>
-<div id="feed" hidden><input id="search" type="search" placeholder="搜索角色、动态与论坛记录"><div id="events"></div></div>
-<section id="analysis" hidden><pre id="result"></pre><button id="export">导出 Markdown 报告</button></section>
+<div id="feed" hidden><div class="row"><label>平台<select id="platform"><option value="both">全部</option><option value="micro">短动态</option><option value="forum">论坛</option></select></label><label>排序<select id="order"><option value="time">时间线</option><option value="score">互动热度</option></select></label></div><input id="search" type="search" placeholder="搜索角色、动态与论坛记录"><div id="events"></div></div>
+<section id="analysis" hidden><div id="stats"></div><div id="outline"></div><pre id="result"></pre><button id="export">导出 Markdown 报告</button></section>
 <section id="chat" hidden><div id="talks"></div><label>提问对象<select id="person"></select></label>
 <textarea rows="3" id="query" maxlength="500" placeholder="写下你的问题"></textarea><button id="interview">发送提问</button></section>
 <details><summary>资料与模型</summary><pre id="source"></pre></details>
+<button id="again" class="secondary">用这份资料新建推演</button>
 <button id="remove" class="secondary danger">删除项目</button></div>
 <p role="status" id="notice" hidden></p>
 </main>
