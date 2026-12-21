@@ -8,6 +8,14 @@ permissions:
   contents: read
 jobs:
   verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {api: 33, image: google_apis, abi: x86_64}
+          - {api: 29, image: default, abi: x86_64}
+          - {api: 26, image: google_apis, abi: x86}
+          - {api: 36, image: google_apis, abi: x86_64}
     runs-on: ubuntu-latest
     steps:
       - name: Fetch the exact event ref into a SHA-256 repository
@@ -31,11 +39,11 @@ jobs:
       - run: npm test
       - run: bash gradlew assembleDebug assembleDebugAndroidTest lintDebug
       - name: Package a test build
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && matrix.api == 33
         working-directory: build/outputs/apk/debug
         run: sha256sum MiroFishPocket-debug.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && matrix.api == 33
         with:
           name: MiroFishPocket-debug
           path: |
@@ -48,10 +56,10 @@ jobs:
         run: |
           df -h /
           sudo chown "$(whoami)" /dev/kvm
-          sdkmanager "emulator" "system-images;android-33;google_apis;x86_64"
+          sdkmanager "emulator" "system-images;android-${{ matrix.api }};${{ matrix.image }};${{ matrix.abi }}"
           export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
           mkdir -p "$ANDROID_AVD_HOME"
-          echo no | avdmanager create avd -p "$ANDROID_AVD_HOME/pocket.avd" -n pocket -k "system-images;android-33;google_apis;x86_64"
+          echo no | avdmanager create avd -p "$ANDROID_AVD_HOME/pocket.avd" -n pocket -k "system-images;android-${{ matrix.api }};${{ matrix.image }};${{ matrix.abi }}"
           echo "hw.keyboard=yes" >> "$ANDROID_AVD_HOME/pocket.avd/config.ini"
           echo "disk.dataPartition.size=2048M" >> "$ANDROID_AVD_HOME/pocket.avd/config.ini"
           "$ANDROID_HOME/emulator/emulator" -avd pocket -no-boot-anim -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -memory 2048 -cores 2 &
@@ -67,4 +75,6 @@ jobs:
           adb shell input keyevent 82
           adb shell wm size 540x1200
           adb shell wm density 160
+          adb shell wm dismiss-keyguard
+          adb shell dumpsys webviewupdate | head -6
           python3 tests/android_smoke.py

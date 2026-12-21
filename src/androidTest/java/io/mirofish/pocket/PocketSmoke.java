@@ -4,6 +4,8 @@ import android.app.Activity;
 import android.app.Instrumentation;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
@@ -50,6 +52,30 @@ public final class PocketSmoke extends Instrumentation {
         throw new AssertionError(expression);
     }
 
+    // DOM layout alone cannot detect a blank composited WebView.
+    private int visibleButtonPixels() throws Exception {
+        android.app.UiAutomation automation = getUiAutomation();
+        for (int attempt = 0; attempt < 20; attempt++) {
+            Thread.sleep(500);
+            Bitmap shot = automation.takeScreenshot();
+            if (shot == null) continue;
+            Bitmap frame = shot.copy(Bitmap.Config.ARGB_8888, false);
+            shot.recycle();
+            int count = 0;
+            for (int y = 0; y < frame.getHeight(); y += 4) {
+                for (int x = 0; x < frame.getWidth(); x += 4) {
+                    int pixel = frame.getPixel(x, y);
+                    if (Math.abs(Color.red(pixel) - 17) < 8
+                            && Math.abs(Color.green(pixel) - 97) < 8
+                            && Math.abs(Color.blue(pixel) - 79) < 8) count++;
+                }
+            }
+            frame.recycle();
+            if (count >= 500) return count;
+        }
+        throw new AssertionError("No visible Pocket buttons in screen capture");
+    }
+
     @Override public void onStart() {
         Bundle output = new Bundle();
         try {
@@ -57,6 +83,7 @@ public final class PocketSmoke extends Instrumentation {
             Activity activity = startActivitySync(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             runOnMainSync(() -> page = find(activity.getWindow().getDecorView()));
             await("document.getElementById('start') && document.getElementById('start').offsetWidth > 0 && typeof window.PocketModel === 'object'");
+            int visible = visibleButtonPixels();
             await("document.getElementById('base').value = 'https://127.0.0.1:1', true");
             for (int orientation : new int[]{ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
                     ActivityInfo.SCREEN_ORIENTATION_PORTRAIT}) {
@@ -90,7 +117,7 @@ public final class PocketSmoke extends Instrumentation {
                     + " && document.getElementById('stream').textContent.includes('reply5')");
             await("document.getElementById('question').value='why?', document.getElementById('send').click(), true");
             await("document.getElementById('stream').textContent.includes('reply7')");
-            output.putString("stream", "Pocket smoke passed");
+            output.putString("stream", "Pocket smoke passed, button samples=" + visible);
             finish(Activity.RESULT_OK, output);
         } catch (Throwable t) {
             output.putString("stream", android.util.Log.getStackTraceString(t));
