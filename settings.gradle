@@ -1,0 +1,3 @@
+pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+rootProject.name = "MiroFishPocket"
+dependencyResolutionManagement { repositories { google(); mavenCentral() } }
