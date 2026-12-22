@@ -211,11 +211,23 @@ public final class PocketSmoke extends Instrumentation {
                     + " && !el('source').textContent.includes('增加班次') && el('talks').children.length===0"
                     + " && !el('result').textContent.includes('native-report-24') && el('historyAt').options.length===2");
             await("el('remove').click(), true");
-            await("el('library').querySelectorAll('button').length===1");
+            await("!el('projects').hidden && el('library').querySelectorAll('button').length===1");
             await("el('library').querySelector('button').click(), true");
             await("el('events').children.length===9 && el('result').textContent.includes('native-report-24')");
             await("el('remove').click(), true");
-            await("el('library').textContent.includes('还没有项目')");
+            await("!el('projects').hidden && el('library').textContent.includes('还没有项目')");
+            await("document.querySelector('[data-tab=home]').click(), el('channels').value='2', el('tools').value='0', el('channels').onchange(), true");
+            await("el('cost').textContent.includes('23 次')");
+            await("el('launch').click(), true");
+            await("el('notice').textContent.includes('429') && el('stage').textContent.includes('短动态已保存') && !el('resume').disabled");
+            await("el('back').click(), true");
+            await("el('library').querySelector('button') !== null");
+            await("el('library').querySelector('button').click(), true");
+            await("!el('workspace').hidden && el('stage').textContent.includes('短动态已保存') && el('news').hidden");
+            await("el('resume').click(), true");
+            await("el('result').textContent.includes('split-49') && !el('remove').disabled && el('events').children.length===9");
+            await("el('remove').click(), true");
+            await("!el('projects').hidden && el('library').textContent.includes('还没有项目')");
             output.putString("stream", "Pocket smoke passed, button samples=" + visible);
             finish(Activity.RESULT_OK, output);
         } catch (Throwable t) {

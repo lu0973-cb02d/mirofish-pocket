@@ -85,6 +85,7 @@
       option.disabled = mode !== 'deep' && ![1, 3, 5].includes(+option.value)
     }
     if (mode !== 'deep' && ![1, 3, 5].includes(+value('count'))) $('count').value = '3'
+    hidden('channelsLabel', mode !== 'deep')
     hidden('toolsLabel', mode !== 'deep')
     hidden('sizeLabel', mode !== 'deep')
     hidden('launch', mode !== 'deep')
@@ -94,11 +95,11 @@
   }
   function updateCost() {
     const deep = mode === 'deep'
-    const calls = (deep ? 5 + 2 * Number(value('tools')) : 2) + Number(value('count')) * (deep ? Number(value('size')) : 1)
+    const calls = (deep ? 5 + 2 * Number(value('tools')) : 2) + Number(value('count')) * (deep ? Number(value('size')) * Number(value('channels')) : 1)
     setText('cost', '最多 ' + calls + ' 次模型调用 · ' + (deep ? '逐角色决策，自动存档' : '共享对话，关闭后不保存'))
   }
   modes.forEach(m => { $(m).onclick = () => switchMode(m) })
-  $('tools').onchange = $('size').onchange = $('count').onchange = updateCost
+  $('channels').onchange = $('tools').onchange = $('size').onchange = $('count').onchange = updateCost
   function lengthLabel() {
     setText('length', $('material').value.length + ' / 10000')
     setText('example', value('material') === $('material').defaultValue ? '清空示例' : '恢复示例')
@@ -282,7 +283,7 @@
       add(entry, 'strong', (i + 1) + '　' + actor.name + ' · ' + actor.kind)
       add(entry, 'p', actor.source ? '资料摘录 · ' + actor.source : '无直接引文 · 模型假设').className = 'hint'
       add(entry, 'p', (actor.edited ? '手动设定 · ' : '') + actor.goal)
-      if (!running && !p.events.length) {
+      if (!running && !p.draft && !p.events.length) {
         const editor = add(entry, 'details')
         add(editor, 'summary', '修改角色类型与目标')
         const kind = add(add(editor, 'label', '实体类型'), 'input')
@@ -318,7 +319,8 @@
           list.textContent = ''
           notes.filter(e => e.memory.toLowerCase().includes(search.value.trim().toLowerCase())).forEach(e => {
             add(list, 'p', '#' + (p.events.indexOf(e) + 1) + ' · 第 ' + e.round + ' 轮　' + e.memory)
-            if (e.recalled && e.recalled.length) add(list, 'small', '决策前提供的记忆 #' + e.recalled.join('、#'))
+            if (e.recalled && e.recalled.length) add(list, 'small', (p.split ? '短动态' : '决策') + '前提供的记忆 #' + e.recalled.join('、#'))
+            if (e.forumRecalled && e.forumRecalled.length) add(list, 'small', '论坛决策前提供的记忆 #' + e.forumRecalled.join('、#'))
           })
           if (!list.children.length) list.textContent = '没有匹配的备忘'
         }
@@ -366,7 +368,7 @@
   function render() {
     const p = project
     setText('projectName', p.title)
-    setText('metadata', p.size + ' 位角色　·　' + p.rounds + ' 轮　·　' + p.events.length + ' 条行动')
+    setText('metadata', p.size + ' 位角色　·　' + p.rounds + ' 轮　·　' + p.events.length + ' 条行动' + (p.split ? ' · 双平台独立' : ''))
     if (!running) {
       const completed = Math.floor(p.events.length / p.size)
       $('forkAt').options.length = 0
@@ -378,11 +380,12 @@
     }
     setText('source', (p.parent ? '源项目 #' + p.parent + ' · 保留至第 ' + p.forkRound + ' 轮\n' : '') + p.model + '\n' + p.url + '\n\n' + p.material +
       p.news.map(n => '\n第 ' + n.round + ' 轮新增事件：' + n.text).join(''))
-    $('meter').max = 5 + p.size * p.rounds
-    $('meter').value = 1 + p.events.length + researchSteps(p)
-    setText('stage', p.report ? '推演完成 · 已保存' : '已保存进度 · 可继续')
+    const multiplier = p.split ? 2 : 1
+    $('meter').max = 5 + p.size * p.rounds * multiplier
+    $('meter').value = 1 + p.events.length * multiplier + (p.draft ? 1 : 0) + researchSteps(p)
+    setText('stage', p.report ? '推演完成 · 已保存' : p.draft ? '短动态已保存 · 继续时从论坛开始' : '已保存进度 · 可继续')
     hidden('continuation', running || !!p.report)
-    hidden('news', p.events.length % p.size !== 0 || p.events.length >= p.size * p.rounds)
+    hidden('news', !!p.draft || p.events.length % p.size !== 0 || p.events.length >= p.size * p.rounds)
     hidden('pause', !running || !!p.report)
     const replies = p.events.filter(e => e.reply).length
     const reposts = p.events.filter(e => ['repost', 'quote'].includes(e.type)).length
@@ -475,7 +478,7 @@
             if (!enteredReport) showView('analysis')
             enteredReport = true
             setText('stage', project.plan ? '正在撰写报告…' : '正在规划报告…')
-          } else setText('stage', '第 ' + (Math.floor(n / project.size) + 1) + ' 轮 · ' + person(project, n % project.size) + ' 决策中')
+          } else setText('stage', '第 ' + (Math.floor(n / project.size) + 1) + ' 轮 · ' + person(project, n % project.size) + (project.split ? (project.draft ? ' · 论坛决策中' : ' · 短动态决策中') : ' 决策中'))
         }
         if (state.done) {
           task.clear()
@@ -505,7 +508,9 @@
     const targets = chat && selected === -2 ? project.actors.map((a, i) => i) : [selected]
     const tools = fresh ? value('tools') === '1' : project.tools
     const extra = tools ? 2 - (fresh ? 0 : (project.trace || []).length) : 0
-    const calls = chat ? targets.length : extra + size * rounds + (fresh ? 5 : 4 - project.events.length - researchSteps(project))
+    const split = fresh ? value('channels') === '2' : project.split
+    const remaining = (size * rounds - (fresh ? 0 : project.events.length)) * (split ? 2 : 1)
+    const calls = chat ? targets.length : extra + remaining + (fresh ? 5 : 4 - researchSteps(project) - (project.draft ? 1 : 0))
     if (chat && project.interviews.length + calls > 20) return notice('每个项目最多保存 20 次采访')
     if (!fresh && (project.url !== settings.url || project.model !== settings.model)) {
       return notice('请切回 ' + project.model + ' · ' + project.url)
@@ -524,7 +529,7 @@
         }
         $('query').value = ''
       } else {
-        const args = fresh ? { title: value('subject'), material: value('material'), size, rounds, tools } : { id: project.id }
+        const args = fresh ? { title: value('subject'), material: value('material'), size, rounds, tools, split } : { id: project.id }
         if (!fresh && !$('news').hidden && value('news')) args.injection = value('news')
         if (!fresh) render()
         if (!task || !task.start(JSON.stringify(Object.assign({ action }, args, settings)), key)) throw Error('无法启动，请在应用内重试')
@@ -550,9 +555,9 @@
     finally { unlock() }
   }
   $('configExport').onclick = () => {
-    const { title, model, actors, size, rounds, news, tools } = project
+    const { title, model, actors, size, rounds, news, tools, split } = project
     if (confirm('将导出项目名称、模型名称、角色档案和新增事件，可能含有资料摘录。继续？')) {
-      window.PocketFiles.saveConfig(JSON.stringify({ title, model, actors, size, rounds, news, tools }, null, 2))
+      window.PocketFiles.saveConfig(JSON.stringify({ title, model, actors, size, rounds, news, tools, split }, null, 2))
     }
   }
   $('again').onclick = () => {
@@ -564,6 +569,7 @@
       $('count').add(new Option(project.rounds, project.rounds))
     }
     $('count').value = project.rounds
+    $('channels').value = project.split ? '2' : '1'
     $('tools').value = project.tools ? '1' : '0'
     lengthLabel()
     switchMode('deep')

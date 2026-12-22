@@ -20,8 +20,15 @@ final class Social {
     private final JSONArray recalled = new JSONArray();
     private final Set<Integer> visible = new HashSet<>();
     private final int viewer;
+    enum Channel { BOTH, MICRO, FORUM }
+    private final Channel channel;
 
     Social(JSONObject project, int viewer) throws JSONException {
+        this(project, viewer, Channel.BOTH);
+    }
+
+    Social(JSONObject project, int viewer, Channel channel) throws JSONException {
+        this.channel = channel;
         this.viewer = viewer;
         agents = project.getJSONArray("actors");
         events = project.getJSONArray("events");
@@ -39,7 +46,7 @@ final class Social {
                 switch (type) {
                     case "follow":
                     case "mute":
-                        if (viewer == author) connections.put(target, event);
+                        if (channel != Channel.FORUM && viewer == author) connections.put(target, event);
                         break;
                     case "unfollow":
                     case "unmute":
@@ -79,10 +86,12 @@ final class Social {
             JSONObject e = events.getJSONObject(i);
             int author = e.getInt("actor");
             if (viewer == author) notes.put(new JSONObject().put("编号", i + 1)
-                    .put("轮次", e.getInt("round")).put("备忘", e.getString("memory")));
+                    .put("轮次", e.getInt("round")).put("备忘", channel == Channel.FORUM ? e.optString("forumMemory", e.getString("memory"))
+                            : channel == Channel.MICRO ? e.optString("microMemory", e.getString("memory")) : e.getString("memory")));
             if ("mute".equals(state(author))) continue;
 
-            int score = e.getInt("round") + boosts[i] + votes[i];
+            int score = e.getInt("round") + (channel == Channel.FORUM ? 0 : boosts[i])
+                    + (channel == Channel.MICRO ? 0 : votes[i]);
             if ("follow".equals(state(author))) score += 10;
             String type = e.optString("type", "post");
             JSONObject post = new JSONObject().put("编号", i + 1).put("论坛", e.getString("forum"))
@@ -91,6 +100,12 @@ final class Social {
                     .put("排序分", score).put("传播分", boosts[i]);
             if (!type.equals("mute") && !type.equals("unmute") && !type.equals("pass")) {
                 post.put("动态类型", type).put("关联", e.optInt("ref")).put("动态", e.getString("action"));
+            }
+            if (channel == Channel.MICRO) {
+                if (!post.has("动态")) continue;
+                for (String field : new String[]{"论坛", "回复", "论坛得票"}) post.remove(field);
+            } else if (channel == Channel.FORUM) {
+                for (String field : new String[]{"动态", "动态类型", "关联", "传播分"}) post.remove(field);
             }
             posts.add(post);
         }
@@ -141,6 +156,11 @@ final class Social {
     }
 
     void record(JSONObject response, JSONObject event) throws JSONException {
+        validate(response, event);
+        events.put(event);
+    }
+
+    void validate(JSONObject response, JSONObject event) throws JSONException {
         String type = response.optString("type", "post");
         int ref = response.optInt("ref"), reply = event.getInt("reply"), vote = response.optInt("vote");
         if (reply != 0 && !visible.contains(reply)) throw new JSONException("unknown reply");
@@ -169,6 +189,5 @@ final class Social {
                 throw new JSONException("type");
         }
         event.put("recalled", recalled).put("ref", ref).put("type", type).put("vote", vote);
-        events.put(event);
     }
 }

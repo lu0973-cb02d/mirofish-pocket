@@ -34,7 +34,7 @@ class Model(BaseHTTPRequestHandler):
             return self.send_error(400)
         reply = f"reply{index}"
         names = ["乘客", "居民", "运营方"]
-        if index == 8:
+        if index in (8, 26):
             reply = json.dumps(
                 {
                     "facts": [
@@ -63,6 +63,32 @@ class Model(BaseHTTPRequestHandler):
                     ],
                 }
             )
+        elif index == 28:
+            assert json.loads(messages[1]["content"])["平台"] == "论坛"
+            return self.send_error(429)
+        elif index >= 27:
+            context = json.loads(messages[1]["content"])
+            if index >= 46:
+                assert "secret-" not in messages[1]["content"]
+                if index == 46:
+                    assert len(context["公开记录"]) == 9
+                    reply = json.dumps({"sections": [{"title": n, "query": n} for n in names]})
+                else:
+                    reply = f"split-{index}"
+            else:
+                step = index - 27 - int(index > 28)
+                micro = step % 2 == 0
+                channel = "短动态" if micro else "论坛"
+                assert context["平台"] == channel
+                assert len(context["公开记录"]) == step // 6 * 3
+                for row in context["公开记录"]:
+                    assert ("论坛" in row) != micro
+                    assert ("动态" in row) == micro
+                assert all(e["备忘"] == "secret-" + channel for e in context["个人记忆"])
+                result = {"action": "micro-post", "type": "post", "ref": 0} if micro else {
+                    "forum": "forum-post", "reply": 0, "vote": 0
+                }
+                reply = json.dumps(dict(result, memory="secret-" + channel))
         elif index == 12:
             return self.send_error(429)
         elif index > 8:
@@ -196,7 +222,7 @@ def run_test(folder):
             print(result, server.calls)
             if (
                 "Pocket smoke passed" not in result
-                or server.calls != [2, 4, 6, 8, 10, 2, 12] + [2] * 18
+                or server.calls != [2, 4, 6, 8, 10, 2, 12] + [2] * 42
             ):
                 raise RuntimeError("Android regression checks failed")
         finally:

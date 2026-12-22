@@ -81,7 +81,7 @@ final class Studio extends SQLiteOpenHelper {
             if (count < 3 || count > 8 || rounds < 1 || rounds > 10) throw new IOException("请检查人数和轮数");
             project = new JSONObject().put("title", text(input, "title", 60))
                     .put("material", text(input, "material", 10000)).put("size", count)
-                    .put("tools", input.optBoolean("tools")).put("rounds", rounds).put("model", text(input, "model", 200))
+                    .put("split", input.optBoolean("split")).put("tools", input.optBoolean("tools")).put("rounds", rounds).put("model", text(input, "model", 200))
                     .put("url", text(input, "url", 1000)).put("events", new JSONArray())
                     .put("news", new JSONArray()).put("interviews", new JSONArray());
             id = 0;
@@ -92,7 +92,7 @@ final class Studio extends SQLiteOpenHelper {
             }
             if (action.equals("open")) return project.put("id", id);
             if (action.equals("profile")) {
-                if (project.getJSONArray("events").length() != 0) throw new IOException("推演开始后请从初始关系创建分支");
+                if (project.has("draft") || project.getJSONArray("events").length() != 0) throw new IOException("推演开始后请从初始关系创建分支");
                 int actor = input.getInt("actor");
                 if (actor < 0 || actor >= project.getInt("size")) throw new IOException("请选择角色");
                 JSONObject profile = project.getJSONArray("actors").getJSONObject(actor);
@@ -113,7 +113,7 @@ final class Studio extends SQLiteOpenHelper {
                     }
                     project.put(field, kept);
                 }
-                for (String field : new String[]{"plan", "sections", "report", "trace"}) project.remove(field);
+                for (String field : new String[]{"plan", "sections", "report", "trace", "draft"}) project.remove(field);
                 project.put("interviews", new JSONArray()).put("rounds", rounds).put("tools", input.getBoolean("tools"))
                         .put("parent", id).put("forkRound", round).put("title", text(input, "title", 60));
                 return save(db, project, 0);
@@ -126,7 +126,7 @@ final class Studio extends SQLiteOpenHelper {
         if (action.equals("interview")) interview(project, input, key);
         else if (action.equals("create") || action.equals("step")) {
             if (input.has("injection")) {
-                if (project.getJSONArray("events").length() % project.getInt("size") != 0)
+                if (project.has("draft") || project.getJSONArray("events").length() % project.getInt("size") != 0)
                     throw new IOException("只能在轮次之间加入新事件");
                 project.getJSONArray("news").put(new JSONObject()
                         .put("round", project.getJSONArray("events").length() / project.getInt("size") + 1)
@@ -223,6 +223,10 @@ final class Studio extends SQLiteOpenHelper {
             return;
         }
         int index = events.length() % size, round = events.length() / size + 1;
+        if (p.optBoolean("split")) {
+            separatePlatforms(p, key, index, round);
+            return;
+        }
         Social social = new Social(p, index);
         JSONObject ctx = social.context(p).put("轮次", round);
         JSONObject result = parse(ask(p, key, "仅扮演指定角色，针对关系对象和上一轮公开行动作出决策。在短消息平台发动态，在论坛回复或发帖。动态 type 可取 post、pass、like、repost、quote、follow、mute、unfollow、unmute。前两项 ref 为0，取消关注或解除静音必须使用我的关系中对应状态的 ref，其他操作填写可见的他人记录编号。结合个人记忆调整行为，不公开私人备忘。首轮只能 post 或 pass。vote 为对论坛回复目标的投票 -1、0、1，无目标为0。"
@@ -232,6 +236,39 @@ final class Studio extends SQLiteOpenHelper {
         JSONObject event = new JSONObject().put("forum", text(result, "forum", 300)).put("reply", reply).put("actor", index).put("round", round)
                 .put("action", text(result, "action", 300)).put("memory", text(result, "memory", 160));
         social.record(result, event);
+        Knowledge.remember(p, event);
+    }
+
+    // Exactly one paid request per persisted step. A draft is never visible to other actors.
+    private static void separatePlatforms(JSONObject p, String key, int actor, int round) throws Exception {
+        boolean forum = p.has("draft");
+        Social feed = new Social(p, actor, forum ? Social.Channel.FORUM : Social.Channel.MICRO);
+        JSONObject ctx = feed.context(p).put("轮次", round).put("平台", forum ? "论坛" : "短动态");
+        String role = "只扮演指定角色，不公开私人备忘。只输出 JSON。";
+        if (!forum) {
+            JSONObject answer = parse(ask(p, key, role +
+                    "在短动态平台决策。type 可为 post、pass、like、quote、repost、follow、mute、unfollow、unmute。"
+                    + "首轮只能 post 或 pass。前两种 ref 为0，撤销操作使用我的关系中的 ref，其余选择可见他人记录编号。"
+                    + "字段 action 为内容或操作说明，最多300字；memory 为私人备忘，最多160字。", ctx));
+            JSONObject draft = new JSONObject().put("actor", actor).put("round", round).put("reply", 0)
+                    .put("action", text(answer, "action", 300)).put("microMemory", text(answer, "memory", 160));
+            feed.validate(new JSONObject().put("type", answer.getString("type")).put("ref", answer.optInt("ref")), draft);
+            p.put("draft", draft);
+            return;
+        }
+        JSONObject event = p.getJSONObject("draft");
+        if (event.getInt("actor") != actor || event.getInt("round") != round) throw new JSONException("draft");
+        JSONObject answer = parse(ask(p, key, role +
+                "在论坛发帖或回复。字段 forum 为正文，最多300字，reply 为回复记录编号，发新帖填0。"
+                + "vote 为对回复目标的投票 -1、0 或 1，没有目标填0。memory 为私人备忘，最多160字。", ctx));
+        JSONObject post = new JSONObject().put("reply", answer.getInt("reply"));
+        feed.validate(new JSONObject().put("vote", answer.optInt("vote")), post);
+        String memory = text(answer, "memory", 160);
+        event.put("forum", text(answer, "forum", 300)).put("reply", post.getInt("reply")).put("vote", post.getInt("vote"))
+                .put("forumMemory", memory).put("forumRecalled", post.getJSONArray("recalled"))
+                .put("memory", "短动态 · " + event.getString("microMemory") + " / 论坛 · " + memory);
+        p.getJSONArray("events").put(event);
+        p.remove("draft");
         Knowledge.remember(p, event);
     }
 
