@@ -149,7 +149,7 @@ public final class PocketSmoke extends Instrumentation {
                     + " && document.getElementById('stream').textContent.includes('reply5')");
             await("document.getElementById('question').value='why?', document.getElementById('send').click(), true");
             await("document.getElementById('stream').textContent.includes('reply7')");
-            await("el('deep').click(), el('tools').value='1', el('launch').click(), PocketTask.pause(), true");
+            await("el('deep').click(), el('tools').value='1', el('launch').click(), el('earlyPause').click(), true");
             await("!el('workspace').hidden && !el('resume').disabled && !el('continuation').hidden");
             await("el('resume').click(), true");
             await("el('notice').textContent.includes('429') && !el('resume').disabled && !el('continuation').hidden");

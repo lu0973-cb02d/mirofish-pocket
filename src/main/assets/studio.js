@@ -305,9 +305,19 @@
     hidden('notifications', false)
     $('notifications').onclick = () => task.notifications()
   }
+  $('earlyPause').onclick = () => {
+    task.pause()
+    hidden('earlyPause', true)
+    setText('launch', '当前请求结束后暂停')
+  }
   $('pause').onclick = () => { task.pause(); setText('stage', '当前请求结束后暂停') }
   async function monitor() {
-    let seen = -1
+    if (tab === 'home') {
+      hidden('earlyPause', false)
+      $('earlyPause').disabled = false
+      setText('launch', '正在提取角色关系…')
+    }
+    let seen = -1, enteredReport = false
     for (;;) {
       const revision = task.revision()
       if (seen !== revision) {
@@ -321,7 +331,8 @@
           else render()
           const n = project.events.length
           if (n === project.size * project.rounds) {
-            showView('analysis')
+            if (!enteredReport) showView('analysis')
+            enteredReport = true
             setText('stage', project.plan ? '正在撰写报告…' : '正在规划报告…')
           } else setText('stage', '第 ' + (Math.floor(n / project.size) + 1) + ' 轮 · ' + person(project, n % project.size) + ' 决策中')
         }
@@ -335,6 +346,7 @@
     }
   }
   function unlock() {
+    hidden('earlyPause', true)
     lock(false)
     setText('launch', '开始多角色推演　→')
     if (tab === 'workspace') render()
@@ -373,8 +385,7 @@
       } else {
         const args = fresh ? { title: value('subject'), material: value('material'), size, rounds, tools } : { id: project.id }
         if (!fresh && !$('news').hidden && value('news')) args.injection = value('news')
-        if (fresh) setText('launch', '正在提取角色关系…')
-        else render()
+        if (!fresh) render()
         if (!task || !task.start(JSON.stringify(Object.assign({ action }, args, settings)), key)) throw Error('无法启动，请在应用内重试')
         await monitor()
       }
@@ -406,6 +417,14 @@
     const p = project
     const lines = ['# ' + p.title, '## 报告', p.report, '## 角色关系']
     p.actors.forEach(a => lines.push(a.name + ' · ' + a.goal + (a.target ? ' · ' + a.relation + ' → ' + a.target : '')))
+    if (p.trace && p.trace.length) {
+      lines.push('## 报告补查')
+      for (const item of p.trace) {
+        const sources = item.results.map(row => item.tool === '记录' ? '#' + row['编号'] :
+          row.from + ' → ' + row.relation + ' → ' + row.to)
+        lines.push('第 ' + item.section + ' 节 · ' + item.tool + '「' + item.query + '」 · ' + (sources.join('、') || '无匹配'))
+      }
+    }
     lines.push('## 关系证据')
     p.graph.forEach(f => lines.push(f.origin + ' · ' + f.from + ' → ' + (types[f.relation] || f.relation) +
       ' → ' + f.to + (f.quote ? ' · ' + f.quote : '') + (f.record ? ' · #' + f.record : '')))
