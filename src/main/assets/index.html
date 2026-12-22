@@ -45,8 +45,8 @@
 <div class="row"><label>起始时间<select id="startHour"></select></label><label>短动态步长<select id="minutes"><option value="15">15 分钟</option><option value="60" selected>1 小时</option><option value="180">3 小时</option></select></label></div>
 <label>论坛步长<select id="forumMinutes"><option value="30">30 分钟</option><option value="60" selected>1 小时</option><option value="180">3 小时</option></select></label>
 <p class="hint">模型生成个人作息和模拟事件。未激活的平台不调用模型。时间为模拟时间。</p></div>
-<label id="toolsLabel">报告补充调查<select id="tools"><option value="0">标准 · 按提纲检索</option><option value="1">深入 · 最多追加 2 次模型请求</option><option value="2">调查代理 · 最多追加 12 次，含采访</option></select></label>
-<details id="schemaSettings"><summary>图谱与长文档</summary>
+<label id="toolsLabel">报告补充调查<select id="tools"><option value="0">标准 · 按提纲检索</option><option value="1">深入 · 最多追加 2 次模型请求</option><option value="2">调查代理 · 最多追加 15 次，含采访</option></select></label>
+<details id="schemaSettings"><summary>图谱、长文档与人工审核</summary><label>准备完成后<select id="review"><option value="0">自动开始</option><option value="1">先暂停，审核角色和日程</option></select></label>
 <label>关系抽取<select id="schema"><option value="0">直接提取 · 长资料自动分块</option><option value="1">先设计本体，再逐块核对</option></select></label>
 <p class="hint">超过 10,000 字符自动启用。每 4,000 字符一块，额外调用一次设计实体与关系类型。</p></details>
 <p class="hint" id="cost"></p>
@@ -100,10 +100,10 @@
 <div id="continuation"><textarea rows="2" id="news" maxlength="500" placeholder="可选 · 下一轮新增事件"></textarea><button id="resume">继续推演</button></div></section>
 <div class="seg" id="views"><button data-view="graph">角色关系</button><button data-view="feed">动态</button><button data-view="analysis">报告</button><button data-view="chat">采访</button></div>
 <div id="graph"></div>
-<div id="feed" hidden><div class="row"><label>平台<select id="platform"><option value="both">全部</option><option value="micro">短动态</option><option value="forum">论坛</option></select></label><label>排序<select id="order"><option value="time">时间线</option><option value="score">互动热度</option></select></label></div><input id="search" type="search" placeholder="搜索角色、动态与论坛记录"><div id="events"></div></div>
+<div id="feed" hidden><div class="row"><label>平台<select id="platform"><option value="both">全部</option><option value="micro">短动态</option><option value="forum">论坛</option></select></label><label>排序<select id="order"><option value="time">时间线</option><option value="score">互动热度</option></select></label></div><input id="search" type="search" placeholder="搜索角色、动态与论坛记录"><div id="pages" class="references"></div><div id="events"></div></div>
 <section id="analysis" hidden><div id="stats"></div><div id="outline"></div><pre id="result"></pre><details id="agentDetails" hidden><summary>调查工具记录</summary><div id="agentLog"></div></details><button id="export">导出 Markdown 报告</button><button id="deleteReport" class="secondary danger">仅删除报告与分析师问答</button></section>
 <section id="chat" hidden><div id="talks"></div><label>提问对象<select id="person"></select></label>
-<div id="subset" hidden></div><textarea rows="3" id="query" maxlength="500" placeholder="写下你的问题"></textarea><button id="optimize" class="secondary">优化采访问题 · 1 次请求</button><button id="interview">发送提问</button></section>
+<label id="researchChat" hidden>分析师模式<select id="assist"><option value="0">直接回答 · 1 次请求</option><option value="1">允许补查和采访 · 最多 3 次请求</option></select></label><div id="subset" hidden></div><textarea rows="3" id="query" maxlength="500" placeholder="写下你的问题"></textarea><button id="optimize" class="secondary">优化采访问题 · 1 次请求</button><button id="interview">发送提问</button></section>
 <details><summary>资料与模型</summary><pre id="source"></pre></details>
 <section><details><summary>从已完成轮次创建分支</summary>
 <p class="hint">保留截止轮次的角色、记忆、行动和事件。选择最后一轮且不增加轮数，可单独重写报告。原项目保持不变。</p>

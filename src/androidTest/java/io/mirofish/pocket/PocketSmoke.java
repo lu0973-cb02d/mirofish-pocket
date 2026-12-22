@@ -229,9 +229,12 @@ public final class PocketSmoke extends Instrumentation {
             await("el('remove').click(), true");
             await("!el('projects').hidden && el('library').textContent.includes('还没有项目')");
             await("document.querySelector('[data-tab=home]').click(), el('channels').value='3', el('tools').value='2',"
-                    + "el('forumMinutes').value='180', el('schema').value='1', el('material').value='夜班车'+'甲'.repeat(4010)+'社区开通夜间公交',"
-                    + "el('channels').onchange(), el('cost').textContent.includes('39 次')");
+                    + "el('review').value='1', el('forumMinutes').value='180', el('schema').value='1', el('material').value='夜班车'+'甲'.repeat(4010)+'社区开通夜间公交',"
+                    + "el('channels').onchange(), el('cost').textContent.includes('42 次')");
             await("el('launch').click(), true");
+            await("!el('workspace').hidden && !el('resume').disabled && !el('continuation').hidden"
+                    + " && el('graph').textContent.includes('样例小传') && el('events').children.length===0");
+            await("el('resume').click(), true");
             await("el('result').textContent.includes('advanced-69') && !el('remove').disabled");
             await("el('events').children.length===6 && el('events').textContent.includes('搜索帖子')"
                     + " && el('facts').textContent.includes('社区开通夜间公交') && !el('facts').textContent.includes('机场')"
@@ -242,8 +245,10 @@ public final class PocketSmoke extends Instrumentation {
             await("el('query').value==='可以举例说明吗' && !el('interview').disabled");
             await("el('interview').click(), true");
             await("el('talks').textContent.includes('batch-72') && !el('deleteReport').disabled");
+            await("el('person').value='-1', el('person').onchange(), el('assist').value='1', el('query').value='再查', el('interview').click(), true");
+            await("el('talks').textContent.includes('查证完成') && el('talks').textContent.includes('分析师补查 · 2') && !el('deleteReport').disabled");
             await("el('deleteReport').click(), true");
-            await("el('talks').textContent.includes('batch-71') && el('events').children.length===6 && !el('continuation').hidden"
+            await("el('talks').textContent.includes('batch-71') && !el('talks').textContent.includes('查证完成') && el('events').children.length===6 && !el('continuation').hidden"
                     + " && el('deleteReport').hidden && !el('remove').disabled");
             await("el('remove').click(), true");
             await("!el('projects').hidden && el('library').textContent.includes('还没有项目')");

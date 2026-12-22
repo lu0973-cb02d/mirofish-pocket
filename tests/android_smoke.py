@@ -97,6 +97,16 @@ def advanced_reply(index, context, names):
         assert context["补查结果"][3]["results"][0]["回答"] == "受访者回答"
     if index <= 69:
         return f"advanced-{index} #1"
+    if index == 73:
+        assert context["问题"] == "再查"
+        assert "batch-71" not in str(context)
+        return {"tool": "图谱", "query": "夜间公交"}
+    if index == 74:
+        assert context["补查结果"][0]["count"] > 0
+        return {"tool": "记录", "query": "乘客"}
+    if index == 75:
+        assert len(context["补查结果"]) == 2
+        return "查证完成"
     if index == 70:
         assert context["原问题"] == "为什么"
         return "可以举例说明吗"
@@ -326,7 +336,7 @@ def run_test(folder):
             print(result, server.calls)
             if (
                 "Pocket smoke passed" not in result
-                or server.calls != [2, 4, 6, 8, 10, 2, 12] + [2] * 65
+                or server.calls != [2, 4, 6, 8, 10, 2, 12] + [2] * 68
             ):
                 raise RuntimeError("Android regression checks failed")
         finally:

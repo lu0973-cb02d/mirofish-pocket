@@ -83,7 +83,7 @@ final class Studio extends SQLiteOpenHelper {
                     .put("material", text(input, "material", 80000)).put("size", count)
                     .put("split", input.optBoolean("split")).put("tools", input.optBoolean("tools")).put("rounds", rounds).put("model", text(input, "model", 200))
                     .put("url", text(input, "url", 1000)).put("events", new JSONArray())
-                    .put("news", new JSONArray()).put("interviews", new JSONArray());
+                    .put("news", new JSONArray()).put("interviews", new JSONArray()).put("review", input.optBoolean("review"));
             boolean clock = input.optBoolean("scheduledMode");
             int budget = input.optInt("budget", input.optBoolean("tools") ? 2 : 0);
             project.put("scheduledMode", clock).put("split", clock || input.optBoolean("split"))
@@ -91,7 +91,7 @@ final class Studio extends SQLiteOpenHelper {
                     .put("startHour", Scenario.bounded(input.optInt("startHour", 8), 0, 23))
                     .put("minutes", Scenario.bounded(input.optInt("minutes", 60), 5, 1440))
                     .put("forumMinutes", Scenario.bounded(input.optInt("forumMinutes", 60), 5, 1440))
-                    .put("budget", Scenario.bounded(budget, 0, 12))
+                    .put("budget", Scenario.bounded(budget, 0, 15))
                     .put("advanced", input.optBoolean("advanced") || project.getString("material").length() > 10000);
             id = 0;
         } else {
@@ -145,7 +145,7 @@ final class Studio extends SQLiteOpenHelper {
                 }
                 for (String field : new String[]{"plan", "sections", "report", "trace", "draft", "pendingInterview", "toolSpent"}) project.remove(field);
                 project.put("interviews", new JSONArray()).put("rounds", rounds).put("tools", input.getBoolean("tools"))
-                        .put("budget", Scenario.bounded(input.optInt("budget", input.getBoolean("tools") ? 2 : 0), 0, 12))
+                        .put("budget", Scenario.bounded(input.optInt("budget", input.getBoolean("tools") ? 2 : 0), 0, 15))
                         .put("parent", id).put("forkRound", round).put("title", text(input, "title", 60));
                 return save(db, project, 0);
             }
@@ -344,14 +344,20 @@ final class Studio extends SQLiteOpenHelper {
         if (history.length() >= 100) throw new IOException("每个项目最多保存 100 次采访");
         for (int i = 0; i < history.length(); i++) {
             JSONObject item = history.getJSONObject(i);
-            if (item.getInt("actor") == actor) own.put(item);
+            if (item.getInt("actor") == actor)
+                own.put(new JSONObject().put("question", item.getString("question")).put("answer", item.getString("answer")));
         }
         JSONObject evidence = new Social(p, actor).context(p, question);
         if (actor == -1) {
             JSONArray matches = Knowledge.lookup(p, question);
             if (matches.length() == 0) matches = Knowledge.lookup(p, "");
-            evidence.put("报告", p.getString("report")).put("图谱证据", matches)
+            evidence.put("相关原文", SourceIndex.search(p, question)).put("报告", p.getString("report")).put("图谱证据", matches)
                     .put("相似记录", Retrieval.rank(evidence.getJSONArray("公开记录"), question));
+        }
+        if (actor == -1 && input.optBoolean("investigate")) {
+            JSONObject item = Investigation.chat(p, key, evidence.put("采访记录", own).put("问题", question));
+            history.put(item.put("actor", -1).put("question", question));
+            return;
         }
         String answer = ask(p, key, actor == -1 ? "作为报告分析师回答问题，引用公开记录的编号，并说明不确定性。" : "以指定角色第一人称回答采访问题，结合自己的行动和记忆。用纯文本，不超过500字。",
                 evidence.put("采访记录", own).put("问题", question));

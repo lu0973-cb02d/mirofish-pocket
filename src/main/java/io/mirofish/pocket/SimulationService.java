@@ -110,6 +110,12 @@ public final class SimulationService extends Service {
             JSONObject input = job.input;
             do {
                 project = studio.execute(input, job.key);
+                if (project.optBoolean("review")
+                        && project.getJSONArray("events").length() == 0 && !project.has("draft")
+                        && (!project.optBoolean("advanced") || project.optInt("indexed") == Schema.windows(project))
+                        && (!project.optBoolean("scheduledMode") || project.optInt("configured") == project.getInt("size"))) {
+                    job.pause = true;
+                }
                 input = new JSONObject().put("id", project.getLong("id")).put("action", "step")
                         .put("url", project.getString("url")).put("model", project.getString("model"));
                 job.snapshot = "{\"project\":" + project + "}";

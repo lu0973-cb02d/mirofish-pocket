@@ -45,6 +45,7 @@ final class Research {
         for (int i = 0; i < events.length(); i++) {
             if (include.contains(events.getJSONObject(i).getInt("编号")) || hits.isEmpty()) selected.put(events.getJSONObject(i));
         }
+        if (project.has("ontology")) source.put("相关原文", SourceIndex.search(project, query));
         return source.put("相似记录", Retrieval.rank(events, String.join(" ", Schema.variants(project, query))))
                 .put("图谱证据", Knowledge.lookup(project, query))
                 .put("公开记录", selected).put("命中数量", hits.size())
@@ -88,7 +89,7 @@ final class Research {
             if (item.getInt("section") == number) observations.put(item);
         }
         evidence.put("补查结果", observations);
-        String options = Investigation.options(Investigation.remaining(project, trace));
+        String options = observations.length() >= 5 ? "" : Investigation.options(Investigation.remaining(project, trace));
         String[] focus = {"比较最早和最新的行动，指出一个转折。只有一轮时明确尚无法判断变化。",
                 "只分析谁回复或传播了谁的观点，若无人互动就指出传播证据不足。",
                 "只写一个未解决的风险和可测量的验证方法，不预测结果。"};
@@ -101,6 +102,7 @@ final class Research {
         String text = Studio.ask(project, key, focus[number - 1]
                 + "不要复述前文。用 #编号 引用相关公开记录，例如 #1。禁止编造数据。只写正文，中文120字以内。" + options, evidence, true);
         if (project.optBoolean("tools") && (text.trim().startsWith("{") || text.trim().startsWith("```json"))) {
+            if (observations.length() >= 5) throw new JSONException("section budget");
             Investigation.call(project, trace, number, Studio.parse(text));
             return;
         }

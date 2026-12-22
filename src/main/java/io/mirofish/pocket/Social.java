@@ -140,6 +140,8 @@ final class Social {
         String query = question.isEmpty() ? agent.getString("goal") + " " + project.getString("title")
                 + (news.length() == 0 ? "" : " " + news.getJSONObject(news.length() - 1).optString("text")) : question;
         query = String.join(" ", Schema.variants(project, search.isEmpty() ? query : search));
+        if (project.has("ontology"))
+            data.put("相关原文", SourceIndex.search(project, agent.getString("name") + " " + query));
         JSONArray memories = new JSONArray();
         int recent = Math.max(0, notes.length() - 2);
         JSONArray older = new JSONArray();

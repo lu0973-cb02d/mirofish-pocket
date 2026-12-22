@@ -18,6 +18,27 @@ final class Investigation {
                 + "不需要工具时直接写正文。";
     }
 
+    static JSONObject chat(JSONObject p, String key, JSONObject context) throws Exception {
+        // Isolated tool ledger. Never replace saved report progress or expose prior private conversations.
+        JSONObject workspace = new JSONObject();
+        for (String field : new String[]{"actors", "events", "news", "material", "title", "graph",
+                "model", "url", "size", "ontology", "scheduledMode", "advanced"}) {
+            if (p.has(field)) workspace.put(field, p.get(field));
+        }
+        JSONArray trace = new JSONArray();
+        workspace.put("budget", 2).put("trace", trace);
+        for (int i = 0; i < 3; i++) {
+            int left = remaining(workspace, trace);
+            String response = Studio.ask(p, key, "作为报告分析师直接回答问题，引用记录编号，明确区分模拟结果和事实。"
+                    + options(left), context.put("补查结果", trace), true);
+            if (!response.startsWith("{") && !response.startsWith("```json"))
+                return new JSONObject().put("answer", response).put("trace", trace);
+            call(workspace, trace, 0, Studio.parse(response));
+            if (workspace.has("pendingInterview")) interview(workspace, key);
+        }
+        throw new JSONException("analyst budget");
+    }
+
     static void interview(JSONObject p, String key) throws Exception {
         JSONObject job = p.getJSONObject("pendingInterview");
         int id = job.getInt("actor");
@@ -37,7 +58,7 @@ final class Investigation {
         if (left < 1) throw new JSONException("tool budget");
         String tool = Studio.text(call, "tool", 8);
         String query = Studio.text(call, "query", tool.equals("采访") ? 300 : 64);
-        JSONObject item = new JSONObject().put("section", number).put("tool", tool).put("query", query);
+        JSONObject item = new JSONObject().put("time", System.currentTimeMillis()).put("section", number).put("tool", tool).put("query", query);
         JSONArray results = new JSONArray();
         int spent = p.optInt("toolSpent", trace.length()) + 1;
         switch (tool) {
@@ -69,6 +90,7 @@ final class Investigation {
                                 .put("资料摘录", Schema.cut(material, Math.max(0, at - 80), at + term.length() + 80)));
                     }
                 }
+                if (results.length() == 0) results = SourceIndex.search(p, query);
                 break;
             case "洞察": case "记录":
                 JSONArray records = new Social(p, -1).context(p).getJSONArray("公开记录");

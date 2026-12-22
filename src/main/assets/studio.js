@@ -96,14 +96,14 @@
   }
   for (let i = 0; i < 24; i++) $('startHour').add(new Option(('0' + i).slice(-2) + ':00', i))
   $('startHour').value = 8
-  function budget(id) { return [0, 2, 12][+value(id)] }
+  function budget(id) { return [0, 2, 15][+value(id)] }
   function preparation(p) {
     const graph = p.advanced ? (p.ontology ? 0 : 1) + Math.ceil(p.material.length / 4000) - (p.indexed || 0) : 0
     return graph + (p.scheduledMode ? Math.ceil((p.size - (p.configured || 0)) / 8) : 0)
   }
   function options() {
     const material = value('material')
-    return { material, size: +value('size'), rounds: +value('count'), tools: budget('tools') > 0,
+    return { material, review: value('review') === '1', size: +value('size'), rounds: +value('count'), tools: budget('tools') > 0,
       budget: budget('tools'), split: value('channels') !== '1', scheduledMode: value('channels') === '3',
       startHour: +value('startHour'), minutes: +value('minutes'), forumMinutes: +value('forumMinutes'),
       advanced: value('schema') === '1' || material.length > 10000 }
@@ -380,7 +380,7 @@
     const t = p.startHour * 60 + (e.round - 1) * (forum ? p.forumMinutes : p.minutes) + p.actors[e.actor].profile.delay
     return '第 ' + (1 + Math.floor(t / 1440)) + ' 天 ' + ('0' + Math.floor(t / 60) % 24).slice(-2) + ':' + ('0' + t % 60).slice(-2) + ' · '
   }
-  function timeline() {
+  function timeline(page, focus) {
     const p = project
     const list = $('events')
     list.textContent = ''
@@ -391,10 +391,23 @@
       if (e.reply) order[e.reply - 1].hits++
     })
     if (value('order') === 'score') order.sort((a, b) => b.hits - a.hits)
-    order.forEach(({ e, i, hits }) => {
+    const matched = order.filter(({ e }) => {
       if (e.microIdle && e.forumIdle || e.microIdle && value('platform') === 'micro' || e.forumIdle && value('platform') === 'forum') return
+      return (e.action + e.forum + p.actors[e.actor].name).toLowerCase().includes(q)
+    })
+    const count = Math.ceil(matched.length / 40)
+    const current = focus ? Math.max(0, Math.floor(matched.findIndex(row => row.i + 1 === focus) / 40)) :
+      typeof page === 'number' ? page : 0
+    const pages = $('pages')
+    pages.textContent = ''
+    if (count > 1) {
+      for (const index of [current - 1, current, current + 1]) {
+        if (index === current) add(pages, 'small', '第 ' + (current + 1) + ' / ' + count + ' 页 · ' + matched.length + ' 条')
+        else if (index >= 0 && index < count) add(pages, 'button', index < current ? '上一页' : '下一页').onclick = () => timeline(index)
+      }
+    }
+    matched.slice(current * 40, (current + 1) * 40).forEach(({ e, i, hits }) => {
       const name = p.actors[e.actor].name
-      if (!(e.action + e.forum + name).toLowerCase().includes(q)) return
       const card = add(list, 'section')
       card.id = 'record-' + (i + 1)
       add(card, 'strong', '#' + (i + 1) + '　' + name)
@@ -429,9 +442,10 @@
       $('forkAt').value = completed
       $('forkTotal').value = p.rounds
       $('forkName').value = Array.from(p.title).slice(0, 24).join('') + ' · 分支'
-      $('forkTools').value = p.budget === 12 ? '2' : p.tools ? '1' : '0'
+      $('forkTools').value = p.budget >= 12 ? '2' : p.tools ? '1' : '0'
     }
-    setText('source', (p.parent ? '源项目 #' + p.parent + ' · 保留至第 ' + p.forkRound + ' 轮\n' : '') + p.model + '\n' + p.url + '\n\n' + p.material +
+    setText('source', (p.scheduledMode ? '模拟时钟 · 从 ' + p.startHour + ' 时开始 · 每轮短动态 ' + p.minutes + ' 分钟，论坛 ' + p.forumMinutes + ' 分钟\n' +
+      (p.scheduled || []).map(item => '计划事件 · 第 ' + item.round + ' 轮 · ' + item.text).join('\n') + '\n' : '') + (p.parent ? '源项目 #' + p.parent + ' · 保留至第 ' + p.forkRound + ' 轮\n' : '') + p.model + '\n' + p.url + '\n\n' + p.material +
       p.news.map(n => '\n第 ' + n.round + ' 轮新增事件：' + n.text).join(''))
     hidden('deleteReport', !p.report)
     hidden('agentDetails', !(p.trace || []).length)
@@ -439,6 +453,7 @@
     for (const item of p.trace || []) {
       const log = add($('agentLog'), 'details')
       add(log, 'summary', '第 ' + item.section + ' 节 · ' + item.tool + ' · ' + item.query)
+      if (item.time) add(log, 'small', new Date(item.time).toLocaleString())
       add(log, 'pre', JSON.stringify(item.results, null, 2))
     }
     const multiplier = p.split ? 2 : 1
@@ -468,7 +483,7 @@
           $('platform').value = 'both'
           $('search').value = ''
           showView('feed')
-          timeline()
+          timeline(0, id)
           const record = $('record-' + id)
           record.classList.add('selected-record')
           record.scrollIntoView({ block: 'center' })
@@ -486,6 +501,11 @@
       const entry = add($('talks'), 'div')
       add(entry, 'small', person(p, item.actor) + ' · ' + item.question)
       add(entry, 'pre', item.answer)
+      if (item.trace && item.trace.length) {
+        const detail = add(entry, 'details')
+        add(detail, 'summary', '分析师补查 · ' + item.trace.length)
+        add(detail, 'pre', JSON.stringify(item.trace, null, 2))
+      }
       if (item.recalled && item.recalled.length) add(entry, 'small', '采访时提供的记忆 #' + item.recalled.join('、#'))
     })
     $('talks').scrollTop = $('talks').scrollHeight
@@ -503,9 +523,13 @@
       add(field, 'span', actor.name)
     })
     $('person').add(new Option('勾选多个角色', -3))
-    $('person').onchange = () => hidden('subset', value('person') !== '-3')
+    $('person').onchange = () => {
+      hidden('subset', value('person') !== '-3')
+      hidden('researchChat', value('person') !== '-1')
+    }
     hidden('subset', true)
     if (!project.report) $('person').value = '0'
+    $('person').onchange()
     $('person').add(new Option('全部角色 · 依次采访', -2))
     render()
     showView(project.report ? 'analysis' : 'graph')
@@ -586,8 +610,9 @@
     if (!targets.length) return notice('请选择采访对象')
     const extra = p.tools ? (p.budget || 2) - (p.toolSpent || (p.trace || []).length) : 0
     const remaining = (p.size * p.rounds - (fresh ? 0 : p.events.length)) * (p.split ? 2 : 1)
-    const calls = chat ? targets.length : preparation(p) + extra + remaining + (fresh ? 5 : 4 - researchSteps(p) - (p.draft ? 1 : 0))
-    if (chat && p.interviews.length + calls > 100) return notice('每个项目最多保存 100 次采访')
+    const investigate = chat && selected === -1 && value('assist') === '1'
+    const calls = chat ? (investigate ? 3 : targets.length) : preparation(p) + extra + remaining + (fresh ? 5 : 4 - researchSteps(p) - (p.draft ? 1 : 0))
+    if (chat && p.interviews.length + targets.length > 100) return notice('每个项目最多保存 100 次采访')
     if (!fresh && (project.url !== settings.url || project.model !== settings.model)) {
       return notice('请切回 ' + project.model + ' · ' + project.url)
     }
@@ -600,7 +625,7 @@
       if (chat) {
         for (const actor of targets) {
           setText('stage', '提问中 · ' + person(project, actor))
-          project = await native('interview', Object.assign({ id: project.id, actor, question: value('query') }, settings), key)
+          project = await native('interview', Object.assign({ id: project.id, actor, investigate, question: value('query') }, settings), key)
           render()
         }
         $('query').value = ''
@@ -665,10 +690,11 @@
       $('count').add(new Option(project.rounds, project.rounds))
     }
     $('count').value = project.rounds
+    $('review').value = project.review ? '1' : '0'
     $('schema').value = project.advanced ? '1' : '0'
     for (const id of ['startHour', 'minutes', 'forumMinutes']) if (project[id] != null) $(id).value = project[id]
     $('channels').value = project.scheduledMode ? '3' : project.split ? '2' : '1'
-    $('tools').value = project.budget === 12 ? '2' : project.tools ? '1' : '0'
+    $('tools').value = project.budget >= 12 ? '2' : project.tools ? '1' : '0'
     lengthLabel()
     switchMode('deep')
     go('home')
