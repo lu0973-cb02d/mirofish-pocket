@@ -52,30 +52,47 @@ final class Knowledge {
     static void remember(JSONObject p, JSONObject event) throws JSONException {
         JSONArray actors = p.getJSONArray("actors"), events = p.getJSONArray("events");
         String author = actors.getJSONObject(event.getInt("actor")).getString("name");
-        for (String key : new String[]{"ref", "reply"}) {
+        for (String key : new String[]{"ref", "reply", "forumRef"}) {
             int target = event.optInt(key);
             if (target == 0) continue;
             int index = events.getJSONObject(target - 1).getInt("actor");
             String other = actors.getJSONObject(index).getString("name");
-            String relation = key.equals("reply") ? "回复" : event.getString("type");
+            String channel = key.equals("ref") ? "短动态" : "论坛";
+            String relation = key.equals("reply") ? (event.optString("forumType").equals("vote") ? "投票" : "回复")
+                    : event.getString(key.equals("ref") ? "type" : "forumType");
+            if (relation.equals("follow") || relation.equals("unfollow") || relation.equals("mute")) {
+                JSONArray graph = p.getJSONArray("graph");
+                for (int i = graph.length() - 1; i >= 0; i--) {
+                    JSONObject old = graph.getJSONObject(i);
+                    if (old.has("record") && "follow".equals(old.optString("relation")) && !old.has("until")
+                            && channel.equals(old.optString("channel", "短动态")) && author.equals(old.optString("from"))
+                            && other.equals(old.optString("to"))) {
+                        old.put("until", event.getInt("round"));
+                        break;
+                    }
+                }
+            }
             if (relation.equals("mute") || relation.equals("unmute")) continue;
             p.getJSONArray("graph").put(edge(author, relation, other, event.getInt("round"))
-                    .put("origin", "模拟行动").put("record", events.length()).put("target", target));
+                    .put("channel", channel).put("origin", "模拟行动").put("record", events.length()).put("target", target));
         }
     }
 
     // Walk up to two hops, with the original event and source markers intact.
     static JSONArray lookup(JSONObject project, String keyword) throws JSONException {
         JSONArray facts = project.getJSONArray("graph"), result = new JSONArray();
+        java.util.List<String> variants = Schema.variants(project, keyword);
         Set<String> related = new HashSet<>();
         Set<Integer> included = new HashSet<>();
         for (int pass = 0; pass < 2; pass++) {
             for (int i = 0; i < facts.length() && result.length() < 32; i++) {
                 JSONObject fact = facts.getJSONObject(i);
                 String left = fact.getString("from"), right = fact.getString("to");
-                boolean match = pass == 0 ? left.contains(keyword) || right.contains(keyword)
-                        || fact.getString("relation").contains(keyword) || fact.optString("quote").contains(keyword)
-                        : related.contains(left) || related.contains(right);
+                boolean match = pass == 1 && (related.contains(left) || related.contains(right));
+                if (pass == 0) for (String term : variants) {
+                    if (left.contains(term) || right.contains(term) || fact.getString("relation").contains(term)
+                            || fact.optString("quote").contains(term)) { match = true; break; }
+                }
                 if (!match || !included.add(i)) continue;
                 result.put(fact);
                 if (pass == 0) {

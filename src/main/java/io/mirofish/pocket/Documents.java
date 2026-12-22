@@ -110,8 +110,8 @@ final class Documents {
                         if (text.isEmpty() || text.indexOf(0) >= 0) throw new IOException();
                         if (i > 0) result.append("\n\n---\n\n");
                         result.append(text);
-                        if (result.length() > 10000) {
-                            notifyPage("", "资料超过一万字，请节选后导入");
+                        if (result.length() > 80000) {
+                            notifyPage("", "资料超过八万字符，请节选后导入");
                             return;
                         }
                     }

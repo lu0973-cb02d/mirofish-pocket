@@ -228,6 +228,25 @@ public final class PocketSmoke extends Instrumentation {
             await("el('result').textContent.includes('split-49') && !el('remove').disabled && el('events').children.length===9");
             await("el('remove').click(), true");
             await("!el('projects').hidden && el('library').textContent.includes('还没有项目')");
+            await("document.querySelector('[data-tab=home]').click(), el('channels').value='3', el('tools').value='2',"
+                    + "el('forumMinutes').value='180', el('schema').value='1', el('material').value='夜班车'+'甲'.repeat(4010)+'社区开通夜间公交',"
+                    + "el('channels').onchange(), el('cost').textContent.includes('39 次')");
+            await("el('launch').click(), true");
+            await("el('result').textContent.includes('advanced-69') && !el('remove').disabled");
+            await("el('events').children.length===6 && el('events').textContent.includes('搜索帖子')"
+                    + " && el('facts').textContent.includes('社区开通夜间公交') && !el('facts').textContent.includes('机场')"
+                    + " && el('ontology').textContent.includes('夜班车') && !el('ontology').textContent.includes('虚构别称')"
+                    + " && el('agentLog').textContent.includes('受访者回答')");
+            await("el('person').value='-3', el('person').onchange(), el('subset').querySelectorAll('input')[0].checked=true,"
+                    + "el('subset').querySelectorAll('input')[1].checked=true, el('query').value='为什么', el('optimize').click(), true");
+            await("el('query').value==='可以举例说明吗' && !el('interview').disabled");
+            await("el('interview').click(), true");
+            await("el('talks').textContent.includes('batch-72') && !el('deleteReport').disabled");
+            await("el('deleteReport').click(), true");
+            await("el('talks').textContent.includes('batch-71') && el('events').children.length===6 && !el('continuation').hidden"
+                    + " && el('deleteReport').hidden && !el('remove').disabled");
+            await("el('remove').click(), true");
+            await("!el('projects').hidden && el('library').textContent.includes('还没有项目')");
             output.putString("stream", "Pocket smoke passed, button samples=" + visible);
             finish(Activity.RESULT_OK, output);
         } catch (Throwable t) {

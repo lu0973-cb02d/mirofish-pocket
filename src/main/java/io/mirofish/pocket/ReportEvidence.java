@@ -46,7 +46,7 @@ final class ReportEvidence {
         JSONArray tools = evidence.getJSONArray("补查结果");
         for (int i = 0; i < tools.length(); i++) {
             JSONObject tool = tools.getJSONObject(i);
-            if ("记录".equals(tool.getString("tool"))) index(rows, tool.getJSONArray("results"));
+            if ("记录".equals(tool.getString("tool")) || "洞察".equals(tool.getString("tool"))) index(rows, tool.getJSONArray("results"));
         }
 
         boolean duplicate = repeats(text, sections);
@@ -79,6 +79,7 @@ final class ReportEvidence {
             note.append("\n#").append(ids.getInt(i)).append(" · 第 ").append(row.getInt("轮次"))
                     .append(" 轮 · ").append(row.getString("角色")).append(" · ").append(excerpt);
         }
+        if (ids.length() == 0) note = new StringBuilder("没有匹配的公开行动，请勿据此推断现实结果。");
         return new JSONObject().put("text", body.toString()).put("sourceNote", note.toString())
                 .put("sources", ids).put("suggested", recommended).put("duplicate", duplicate);
     }

@@ -16,6 +16,95 @@ def adb(*args):
     return subprocess.check_output(["adb", *args], timeout=180, text=True).strip()
 
 
+def advanced_reply(index, context, names):
+    relation = {"fromKind": "组织", "relation": "开通", "toKind": "交通"}
+    if index == 51:
+        return {
+            "types": ["组织", "交通"],
+            "edges": [relation],
+            "aliases": [{"name": "夜间公交", "names": ["夜班车", "虚构别称"]}],
+        }
+    if index in (52, 53):
+        assert len(context["资料"]) <= 4181
+        if index == 52:
+            return {"facts": []}
+        quote = "社区开通夜间公交"
+        assert quote in context["资料"]
+        return {
+            "facts": [
+                dict(relation, **{"from": "社区", "to": "夜间公交", "quote": quote}),
+                dict(
+                    relation, **{"from": "社区", "to": "机场", "quote": "社区开通机场"}
+                ),
+            ]
+        }
+    if index == 54:
+        return {
+            "profiles": [
+                {
+                    "name": n,
+                    "bio": "样例小传",
+                    "stance": "观察",
+                    "start": 0,
+                    "end": 0,
+                    "micro": 100 if i == 0 else 0,
+                    "forum": 100 if i == 1 else 0,
+                    "delay": 10,
+                    "influence": 1,
+                }
+                for i, n in enumerate(names)
+            ],
+            "topics": ["交通"],
+            "events": [{"round": 2, "text": "增加站点"}],
+        }
+    if 55 <= index <= 60:
+        actor = (index - 55) % 2
+        turn = (index - 55) // 2
+        assert context["指定角色"]["name"] == names[actor]
+        assert len(context["外部事件"]) == int(turn > 0)
+        assert context["轮次"] == turn + 1
+        assert context["模拟时间"] == f"第1天 {8 + turn * (3 if actor else 1):02d}:10"
+        if actor:
+            return {
+                "forumType": "search" if turn == 1 else "post",
+                "forum": "夜班车",
+                "reply": 0,
+                "memory": "仅论坛",
+                "query": "社区",
+            }
+        return {"type": "post", "action": "夜间公交", "memory": "仅动态"}
+    if index == 61:
+        assert [x["编号"] for x in context["公开记录"]] == [1, 2, 4, 7, 8]
+        return {"sections": [{"title": n, "query": n} for n in names]}
+    if index == 62:
+        return {"tool": "全景", "query": "夜班车"}
+    if index == 63:
+        assert any(
+            x.get("to") == "夜间公交"
+            for x in context["补查结果"][0]["results"][0]["匹配关系"]
+        )
+        return {"tool": "洞察", "query": "通勤", "queries": ["乘客", "居民"]}
+    if index == 64:
+        assert context["补查结果"][1]["count"] >= 2
+        return {"tool": "原文", "query": "夜班车"}
+    if index == 65:
+        assert context["补查结果"][2]["count"] >= 1
+        return {"tool": "采访", "actor": "居民", "query": "乘车经历？"}
+    if index == 66:
+        assert context["指定角色"]["name"] == "居民"
+        return "受访者回答"
+    if index == 67:
+        assert context["补查结果"][3]["results"][0]["回答"] == "受访者回答"
+    if index <= 69:
+        return f"advanced-{index} #1"
+    if index == 70:
+        assert context["原问题"] == "为什么"
+        return "可以举例说明吗"
+    assert context["指定角色"]["name"] == names[index - 71]
+    assert context["问题"] == "可以举例说明吗"
+    return f"batch-{index}"
+
+
 class Model(BaseHTTPRequestHandler):
     def do_POST(self):
         data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -34,7 +123,7 @@ class Model(BaseHTTPRequestHandler):
             return self.send_error(400)
         reply = f"reply{index}"
         names = ["乘客", "居民", "运营方"]
-        if index in (8, 26):
+        if index in (8, 26, 50):
             reply = json.dumps(
                 {
                     "facts": [
@@ -63,6 +152,9 @@ class Model(BaseHTTPRequestHandler):
                     ],
                 }
             )
+        elif index >= 51:
+            value = advanced_reply(index, json.loads(messages[1]["content"]), names)
+            reply = value if isinstance(value, str) else json.dumps(value)
         elif index == 28:
             assert json.loads(messages[1]["content"])["平台"] == "论坛"
             return self.send_error(429)
@@ -72,7 +164,9 @@ class Model(BaseHTTPRequestHandler):
                 assert "secret-" not in messages[1]["content"]
                 if index == 46:
                     assert len(context["公开记录"]) == 9
-                    reply = json.dumps({"sections": [{"title": n, "query": n} for n in names]})
+                    reply = json.dumps(
+                        {"sections": [{"title": n, "query": n} for n in names]}
+                    )
                 else:
                     reply = f"split-{index}"
             else:
@@ -84,10 +178,14 @@ class Model(BaseHTTPRequestHandler):
                 for row in context["公开记录"]:
                     assert ("论坛" in row) != micro
                     assert ("动态" in row) == micro
-                assert all(e["备忘"] == "secret-" + channel for e in context["个人记忆"])
-                result = {"action": "micro-post", "type": "post", "ref": 0} if micro else {
-                    "forum": "forum-post", "reply": 0, "vote": 0
-                }
+                assert all(
+                    e["备忘"] == "secret-" + channel for e in context["个人记忆"]
+                )
+                result = (
+                    {"action": "micro-post", "type": "post", "ref": 0}
+                    if micro
+                    else {"forum": "forum-post", "reply": 0, "vote": 0}
+                )
                 reply = json.dumps(dict(result, memory="secret-" + channel))
         elif index == 12:
             return self.send_error(429)
@@ -128,7 +226,9 @@ class Model(BaseHTTPRequestHandler):
                 offset = index - 9 - int(index > 12)
                 actor, turn = offset % 3, offset // 3
                 assert context["指定角色"]["name"] == names[actor]
-                assert [e["备忘"] for e in context["个人记忆"]] == [f"private{actor}"] * turn
+                assert [e["备忘"] for e in context["个人记忆"]] == [
+                    f"private{actor}"
+                ] * turn
                 if actor == 0:
                     assert context["指定角色"]["goal"] == "保障通勤"
                 if turn == 2 and actor < 2:
@@ -149,7 +249,11 @@ class Model(BaseHTTPRequestHandler):
                     assert target["论坛得票"] == 1 and target["传播分"] == 2
                 if turn:
                     assert context["外部事件"][0]["text"] == "增加班次"
-                decision = [["post"] * 3, ["mute", "follow", "repost"], ["unmute", "unfollow", "post"]]
+                decision = [
+                    ["post"] * 3,
+                    ["mute", "follow", "repost"],
+                    ["unmute", "unfollow", "post"],
+                ]
                 reply = json.dumps(
                     {
                         "action": "action",
@@ -222,7 +326,7 @@ def run_test(folder):
             print(result, server.calls)
             if (
                 "Pocket smoke passed" not in result
-                or server.calls != [2, 4, 6, 8, 10, 2, 12] + [2] * 42
+                or server.calls != [2, 4, 6, 8, 10, 2, 12] + [2] * 65
             ):
                 raise RuntimeError("Android regression checks failed")
         finally:

@@ -22,6 +22,7 @@ final class Social {
     private final int viewer;
     enum Channel { BOTH, MICRO, FORUM }
     private final Channel channel;
+    private String browse = "", search = "";
 
     Social(JSONObject project, int viewer) throws JSONException {
         this(project, viewer, Channel.BOTH);
@@ -50,7 +51,7 @@ final class Social {
                         break;
                     case "unfollow":
                     case "unmute":
-                        if (viewer == author) connections.remove(target);
+                        if (channel != Channel.FORUM && viewer == author) connections.remove(target);
                         break;
                     case "repost":
                     case "quote":
@@ -59,6 +60,17 @@ final class Social {
                     case "like":
                         if (ballots.put("like:" + author + ":" + reference, 1) == null) boosts[reference]++;
                         break;
+                }
+            }
+            if (channel == Channel.FORUM && author == viewer && !event.optBoolean("forumIdle")) {
+                browse = event.optString("forumType", "");
+                search = event.optString("search", "");
+                int ref = event.optInt("forumRef");
+                if (ref > 0) {
+                    int target = events.getJSONObject(ref - 1).getInt("actor");
+                    if (browse.equals("follow") || browse.equals("mute"))
+                        connections.put(target, new JSONObject().put("type", browse).put("round", event.getInt("round")).put("ref", ref));
+                    if (browse.equals("unfollow") || browse.equals("unmute")) connections.remove(target);
                 }
             }
             int reply = event.getInt("reply") - 1;
@@ -85,14 +97,23 @@ final class Social {
         for (int i = 0; i < limit; i++) {
             JSONObject e = events.getJSONObject(i);
             int author = e.getInt("actor");
+            if (e.optBoolean("microIdle") && e.optBoolean("forumIdle")) continue;
+            if (channel == Channel.MICRO && e.optBoolean("microIdle") || channel == Channel.FORUM && e.optBoolean("forumIdle")) continue;
             if (viewer == author) notes.put(new JSONObject().put("编号", i + 1)
                     .put("轮次", e.getInt("round")).put("备忘", channel == Channel.FORUM ? e.optString("forumMemory", e.getString("memory"))
                             : channel == Channel.MICRO ? e.optString("microMemory", e.getString("memory")) : e.getString("memory")));
             if ("mute".equals(state(author))) continue;
+            if (channel == Channel.FORUM && e.getString("forum").isEmpty()) continue;
 
             int score = e.getInt("round") + (channel == Channel.FORUM ? 0 : boosts[i])
                     + (channel == Channel.MICRO ? 0 : votes[i]);
             if ("follow".equals(state(author))) score += 10;
+            JSONObject profile = agents.getJSONObject(author).optJSONObject("profile");
+            if (viewer >= 0 && profile != null) score += profile.optInt("influence", 1) - 1;
+            if (browse.equals("trend")) score += votes[i] * 5;
+            if (browse.equals("refresh")) score = i;
+            if (!search.isEmpty() && (browse.equals("user") ? agents.getJSONObject(author).getString("name") :
+                    e.getString("forum")).contains(search)) score += 1000;
             String type = e.optString("type", "post");
             JSONObject post = new JSONObject().put("编号", i + 1).put("论坛", e.getString("forum"))
                     .put("回复", e.getInt("reply")).put("论坛得票", votes[i])
@@ -107,6 +128,7 @@ final class Social {
             } else if (channel == Channel.FORUM) {
                 for (String field : new String[]{"动态", "动态类型", "关联", "传播分"}) post.remove(field);
             }
+            if (!post.has("动态") && post.optString("论坛").isEmpty()) continue;
             posts.add(post);
         }
         if (viewer >= 0) posts.sort(Comparator.comparingInt((JSONObject o) -> o.optInt("排序分")).reversed());
@@ -117,6 +139,7 @@ final class Social {
         JSONArray news = project.getJSONArray("news");
         String query = question.isEmpty() ? agent.getString("goal") + " " + project.getString("title")
                 + (news.length() == 0 ? "" : " " + news.getJSONObject(news.length() - 1).optString("text")) : question;
+        query = String.join(" ", Schema.variants(project, search.isEmpty() ? query : search));
         JSONArray memories = new JSONArray();
         int recent = Math.max(0, notes.length() - 2);
         JSONArray older = new JSONArray();
@@ -153,6 +176,30 @@ final class Social {
         for (int i = 0; i < shown.length(); i++) visible.add(shown.getJSONObject(i).getInt("编号"));
         data.put("指定角色", agent).put("个人记忆", memories).put("我的关系", network);
         return data;
+    }
+
+    void forum(JSONObject answer, JSONObject event) throws JSONException {
+        String type = answer.optString("forumType", "post");
+        int ref = answer.optInt("forumRef");
+        JSONObject post = new JSONObject().put("reply", answer.optInt("reply"));
+        JSONObject decision = new JSONObject().put("vote", answer.optInt("vote"));
+        switch (type) {
+            case "follow": case "mute": case "unfollow": case "unmute":
+                decision.put("type", type).put("ref", ref);
+                break;
+            case "user": case "search":
+                event.put("search", Studio.text(answer, "query", 48));
+                break;
+            case "pass": case "trend": case "refresh": case "post": case "comment": case "vote":
+                break;
+            default: throw new JSONException("forum type");
+        }
+        if ((type.equals("comment") || type.equals("vote")) && post.getInt("reply") == 0) throw new JSONException("no target");
+        validate(decision, post);
+        String content = type.equals("post") || type.equals("comment") ? Studio.text(answer, "forum", 300) : "";
+        event.put("forumIdle", false).put("forumType", type).put("forumRef", post.getInt("ref"))
+                .put("forum", content).put("reply", post.getInt("reply")).put("vote", post.getInt("vote"))
+                .put("forumRecalled", post.getJSONArray("recalled"));
     }
 
     void record(JSONObject response, JSONObject event) throws JSONException {

@@ -85,6 +85,7 @@
       option.disabled = mode !== 'deep' && ![1, 3, 5].includes(+option.value)
     }
     if (mode !== 'deep' && ![1, 3, 5].includes(+value('count'))) $('count').value = '3'
+    hidden('schemaSettings', mode !== 'deep')
     hidden('channelsLabel', mode !== 'deep')
     hidden('toolsLabel', mode !== 'deep')
     hidden('sizeLabel', mode !== 'deep')
@@ -93,15 +94,31 @@
     hidden('quickResults', mode !== 'quick')
     updateCost()
   }
+  for (let i = 0; i < 24; i++) $('startHour').add(new Option(('0' + i).slice(-2) + ':00', i))
+  $('startHour').value = 8
+  function budget(id) { return [0, 2, 12][+value(id)] }
+  function preparation(p) {
+    const graph = p.advanced ? (p.ontology ? 0 : 1) + Math.ceil(p.material.length / 4000) - (p.indexed || 0) : 0
+    return graph + (p.scheduledMode ? Math.ceil((p.size - (p.configured || 0)) / 8) : 0)
+  }
+  function options() {
+    const material = value('material')
+    return { material, size: +value('size'), rounds: +value('count'), tools: budget('tools') > 0,
+      budget: budget('tools'), split: value('channels') !== '1', scheduledMode: value('channels') === '3',
+      startHour: +value('startHour'), minutes: +value('minutes'), forumMinutes: +value('forumMinutes'),
+      advanced: value('schema') === '1' || material.length > 10000 }
+  }
   function updateCost() {
-    const deep = mode === 'deep'
-    const calls = (deep ? 5 + 2 * Number(value('tools')) : 2) + Number(value('count')) * (deep ? Number(value('size')) * Number(value('channels')) : 1)
-    setText('cost', '最多 ' + calls + ' 次模型调用 · ' + (deep ? '逐角色决策，自动存档' : '共享对话，关闭后不保存'))
+    const deep = mode === 'deep', p = options()
+    hidden('schedule', !deep || !p.scheduledMode)
+    const calls = deep ? 5 + p.budget + preparation(p) + p.rounds * p.size * (p.split ? 2 : 1) : 2 + p.rounds
+    setText('cost', '最多 ' + calls + ' 次模型调用 · ' + (deep ? '逐步存档，按实际请求计费' : '共享对话，关闭后不保存'))
   }
   modes.forEach(m => { $(m).onclick = () => switchMode(m) })
-  $('channels').onchange = $('tools').onchange = $('size').onchange = $('count').onchange = updateCost
+  $('schema').onchange = $('channels').onchange = $('tools').onchange = $('size').onchange = $('count').onchange = updateCost
   function lengthLabel() {
-    setText('length', $('material').value.length + ' / 10000')
+    updateCost()
+    setText('length', $('material').value.length + ' / 80000')
     setText('example', value('material') === $('material').defaultValue ? '清空示例' : '恢复示例')
   }
   $('material').oninput = lengthLabel
@@ -116,7 +133,7 @@
     if (text) {
       const existing = value('material') === $('material').defaultValue ? '' : value('material')
       const combined = existing ? existing + '\n\n' + text : text
-      if (combined.length > 10000) return notice('合并后超过一万字，请精简后重试')
+      if (combined.length > 80000) return notice('合并后超过八万字符，请精简后重试')
       if (!existing) $('subject').value = text.split('\n')[0].slice(0, 28)
       $('material').value = combined
       lengthLabel()
@@ -151,6 +168,14 @@
   function evidence(p, panel) {
     const card = add(panel, 'section')
     add(card, 'h2', '关系证据')
+    if (p.ontology) {
+      const schema = add(card, 'details')
+      schema.id = 'ontology'
+      add(schema, 'summary', '图谱本体 · 已处理 ' + p.indexed + ' / ' + Math.ceil(p.material.length / 4000) + ' 块')
+      add(schema, 'p', p.ontology.types.join(' · '))
+      p.ontology.edges.forEach(e => add(schema, 'p', e.fromKind + ' → ' + e.relation + ' → ' + e.toKind))
+      p.ontology.aliases.forEach(e => add(schema, 'p', '别名 · ' + e.name + ' · ' + e.names.join('、')))
+    }
     const entities = new Map(p.actors.map(a => [a.name, a.kind]))
     for (const f of p.graph) {
       if (!entities.has(f.from)) entities.set(f.from, f.fromKind || '资料实体')
@@ -195,6 +220,8 @@
         const row = add(list, 'div')
         add(row, 'p', line)
         add(row, 'small', f.origin + (f.record ? ' · 第 ' + f.round + ' 轮 #' + f.record + ' → #' + f.target : ''))
+        if (f.until && f.until <= +$('historyAt').value) add(row, 'small', ' · 第 ' + f.until + ' 轮起失效')
+        if (f.block) add(row, 'small', ' · 第 ' + f.block + ' 块 · 字符位置 ' + (f.offset + 1))
         if (f.quote) add(row, 'p', '「' + f.quote + '」').className = 'hint'
       }
       summary.textContent = accepted.size + ' 个实体 · ' + list.children.length + ' 条关系 · 发出 ' + outgoing + ' · 指向 ' + incoming
@@ -247,7 +274,7 @@
     points.forEach((a, i) => {
       svg('circle', { cx: a.x, cy: a.y, r: 17, fill: ['#b0f2dc', '#ffd2a0', '#a9dbf6'][i % 3] }, canvas)
       svg('text', { x: a.x, y: a.y + 4, 'text-anchor': 'middle' }, canvas).textContent = i + 1
-      svg('text', { x: a.x, y: a.y + 34, 'text-anchor': 'middle' }, canvas).textContent = [...p.actors[i].name].slice(0, 6).join('')
+      if (p.size <= 8) svg('text', { x: a.x, y: a.y + 34, 'text-anchor': 'middle' }, canvas).textContent = [...p.actors[i].name].slice(0, 6).join('')
     })
     const status = add(card, 'div')
     status.id = 'connections'
@@ -257,17 +284,19 @@
       const byPair = new Map()
       const events = p.events.filter(e => e.round <= +at.value)
       events.forEach((e, index) => {
-        if (!e.ref) return
-        const other = p.events[e.ref - 1].actor
-        const id = e.actor + '/' + other
-        if (['follow', 'mute'].includes(e.type)) byPair.set(id, { e, other, index })
-        if (['unfollow', 'unmute'].includes(e.type)) byPair.delete(id)
+        for (const [channel, ref, type] of [['短动态', e.ref, e.type], ['论坛', e.forumRef, e.forumType]]) {
+          if (!ref) continue
+          const other = p.events[ref - 1].actor
+          const id = channel + '/' + e.actor + '/' + other
+          if (['follow', 'mute'].includes(type)) byPair.set(id, { e: { actor: e.actor, type }, channel, other, index })
+          if (['unfollow', 'unmute'].includes(type)) byPair.delete(id)
+        }
       })
       add(status, 'small', '浅色为初始关系 · 绿色为关注 · 橙色为静音')
-      byPair.forEach(({ e, other, index }) => {
+      byPair.forEach(({ e, channel, other, index }) => {
         const a = points[e.actor], b = points[other]
         svg('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: e.type === 'mute' ? '#d47820' : '#008378', 'stroke-width': 4 }, links)
-        add(status, 'p', person(p, e.actor) + ' → ' + types[e.type] + ' → ' + person(p, other) + ' · #' + (index + 1))
+        add(status, 'p', channel + ' · ' + person(p, e.actor) + ' → ' + types[e.type] + ' → ' + person(p, other) + ' · #' + (index + 1))
       })
       if (!byPair.size) add(status, 'p', '本轮暂无生效的关注或静音')
       actorCards(p, activity, events)
@@ -283,6 +312,12 @@
       add(entry, 'strong', (i + 1) + '　' + actor.name + ' · ' + actor.kind)
       add(entry, 'p', actor.source ? '资料摘录 · ' + actor.source : '无直接引文 · 模型假设').className = 'hint'
       add(entry, 'p', (actor.edited ? '手动设定 · ' : '') + actor.goal)
+      if (actor.profile) {
+        const cfg = actor.profile
+        add(entry, 'p', cfg.bio + ' · ' + cfg.stance)
+        add(entry, 'small', (cfg.start === cfg.end ? '全天' : cfg.start + ' 时至 ' + cfg.end + ' 时') +
+          ' · 短动态 ' + cfg.micro + '% · 论坛 ' + cfg.forum + '% · 延迟 ' + cfg.delay + ' 分钟 · 影响力 ' + cfg.influence)
+      }
       if (!running && !p.draft && !p.events.length) {
         const editor = add(entry, 'details')
         add(editor, 'summary', '修改角色类型与目标')
@@ -292,20 +327,29 @@
         const goal = add(add(editor, 'label', '背景和目标'), 'textarea')
         goal.value = actor.goal
         goal.maxLength = 120
+        const activity = {}
+        if (actor.profile) for (const [key, label] of [['start', '开始小时'], ['end', '结束小时'], ['micro', '短动态活跃率 %'], ['forum', '论坛活跃率 %']]) {
+          const field = add(add(editor, 'label', label), 'input')
+          field.type = 'number'
+          field.min = 0
+          field.max = ['start', 'end'].includes(key) ? 23 : 100
+          field.value = activity[key] = actor.profile[key]
+          field.oninput = () => { activity[key] = +field.value }
+        }
         const save = add(editor, 'button', '保存角色')
         save.className = 'secondary saveProfile'
         save.onclick = async () => {
           if (running || !goal.value.trim() || !kind.value.trim()) return notice('请填写类型和目标')
           lock(true)
           try {
-            project = await native('profile', { id: p.id, actor: i, goal: goal.value, kind: kind.value })
+            project = await native('profile', { id: p.id, actor: i, goal: goal.value, kind: kind.value, activity })
             notice('角色已保存')
           } catch (e) { notice(e.message) }
           finally { unlock() }
         }
       }
       add(entry, 'small', actor.target ? actor.relation + ' → ' + actor.target : '暂无明确的对外关系')
-      const notes = events.filter(e => e.actor === i)
+      const notes = events.filter(e => e.actor === i && e.memory)
       const received = events.filter(e => e.reply && p.events[e.reply - 1].actor === i)
       add(entry, 'p', '发起回复 ' + notes.filter(e => e.reply).length + ' · 收到回复 ' + received.length +
         ' · 收到转发或引用 ' + events.filter(e => ['quote', 'repost'].includes(e.type) && p.events[e.ref - 1].actor === i).length).className = 'hint'
@@ -330,6 +374,12 @@
     })
   }
   const types = { post: '发动态', like: '点赞', repost: '转发', quote: '引用', follow: '关注', mute: '静音', unmute: '解除静音', unfollow: '取消关注', pass: '不发言' }
+  const forumNames = { post: '发帖', comment: '评论', user: '搜索用户', search: '搜索帖子', refresh: '刷新', trend: '趋势', vote: '投票' }
+  function simTime(p, e, forum) {
+    if (!p.scheduledMode) return ''
+    const t = p.startHour * 60 + (e.round - 1) * (forum ? p.forumMinutes : p.minutes) + p.actors[e.actor].profile.delay
+    return '第 ' + (1 + Math.floor(t / 1440)) + ' 天 ' + ('0' + Math.floor(t / 60) % 24).slice(-2) + ':' + ('0' + t % 60).slice(-2) + ' · '
+  }
   function timeline() {
     const p = project
     const list = $('events')
@@ -342,18 +392,21 @@
     })
     if (value('order') === 'score') order.sort((a, b) => b.hits - a.hits)
     order.forEach(({ e, i, hits }) => {
+      if (e.microIdle && e.forumIdle || e.microIdle && value('platform') === 'micro' || e.forumIdle && value('platform') === 'forum') return
       const name = p.actors[e.actor].name
       if (!(e.action + e.forum + name).toLowerCase().includes(q)) return
       const card = add(list, 'section')
       card.id = 'record-' + (i + 1)
       add(card, 'strong', '#' + (i + 1) + '　' + name)
       add(card, 'p', '第 ' + e.round + ' 轮 · ' + hits + ' 次互动').className = 'hint'
-      if (value('platform') !== 'forum') {
-        add(card, 'small', '短动态 · ' + types[e.type] + (e.ref ? ' #' + e.ref : ''))
+      if (!e.microIdle && value('platform') !== 'forum') {
+        add(card, 'small', simTime(p, e, false) + '短动态 · ' + types[e.type] + (e.ref ? ' #' + e.ref : ''))
         add(card, 'p', e.action)
       }
-      if (value('platform') !== 'micro') {
-        add(card, 'small', e.reply ? '论坛 · 回复 #' + e.reply + (e.vote ? (e.vote > 0 ? ' ↑' : ' ↓') : '') : '论坛 · 发帖')
+      if (!e.forumIdle && value('platform') !== 'micro') {
+        const label = e.reply ? (e.forumType === 'vote' ? '投票 #' : '回复 #') + e.reply + (e.vote ? (e.vote > 0 ? ' ↑' : ' ↓') : '') :
+          (forumNames[e.forumType] || types[e.forumType] || '发帖') + (e.forumRef ? ' #' + e.forumRef : '') + (e.search || '')
+        add(card, 'small', simTime(p, e, true) + '论坛 · ' + label)
         add(card, 'p', e.forum)
       }
     })
@@ -368,7 +421,7 @@
   function render() {
     const p = project
     setText('projectName', p.title)
-    setText('metadata', p.size + ' 位角色　·　' + p.rounds + ' 轮　·　' + p.events.length + ' 条行动' + (p.split ? ' · 双平台独立' : ''))
+    setText('metadata', p.size + ' 位角色　·　' + p.rounds + ' 轮　·　' + p.events.filter(e => !(e.microIdle && e.forumIdle)).length + ' 条行动' + (p.split ? ' · 双平台独立' : ''))
     if (!running) {
       const completed = Math.floor(p.events.length / p.size)
       $('forkAt').options.length = 0
@@ -376,14 +429,22 @@
       $('forkAt').value = completed
       $('forkTotal').value = p.rounds
       $('forkName').value = Array.from(p.title).slice(0, 24).join('') + ' · 分支'
-      $('forkTools').value = p.tools ? '1' : '0'
+      $('forkTools').value = p.budget === 12 ? '2' : p.tools ? '1' : '0'
     }
     setText('source', (p.parent ? '源项目 #' + p.parent + ' · 保留至第 ' + p.forkRound + ' 轮\n' : '') + p.model + '\n' + p.url + '\n\n' + p.material +
       p.news.map(n => '\n第 ' + n.round + ' 轮新增事件：' + n.text).join(''))
+    hidden('deleteReport', !p.report)
+    hidden('agentDetails', !(p.trace || []).length)
+    $('agentLog').textContent = ''
+    for (const item of p.trace || []) {
+      const log = add($('agentLog'), 'details')
+      add(log, 'summary', '第 ' + item.section + ' 节 · ' + item.tool + ' · ' + item.query)
+      add(log, 'pre', JSON.stringify(item.results, null, 2))
+    }
     const multiplier = p.split ? 2 : 1
     $('meter').max = 5 + p.size * p.rounds * multiplier
     $('meter').value = 1 + p.events.length * multiplier + (p.draft ? 1 : 0) + researchSteps(p)
-    setText('stage', p.report ? '推演完成 · 已保存' : p.draft ? '短动态已保存 · 继续时从论坛开始' : '已保存进度 · 可继续')
+    setText('stage', p.report ? '推演完成 · 已保存' : preparation(p) ? '准备中 · 还需 ' + preparation(p) + ' 步'  : p.draft ? '短动态已保存 · 继续时从论坛开始' : '已保存进度 · 可继续')
     hidden('continuation', running || !!p.report)
     hidden('news', !!p.draft || p.events.length % p.size !== 0 || p.events.length >= p.size * p.rounds)
     hidden('pause', !running || !!p.report)
@@ -433,6 +494,18 @@
     for (const id of ['query', 'search', 'news']) $(id).value = ''
     $('person').options.length = 0
     for (let i = -1; i < project.size; i++) $('person').add(new Option(person(project, i), i))
+    $('subset').textContent = ''
+    project.actors.forEach((actor, i) => {
+      const field = add($('subset'), 'label')
+      const check = add(field, 'input')
+      check.type = 'checkbox'
+      check.value = i
+      add(field, 'span', actor.name)
+    })
+    $('person').add(new Option('勾选多个角色', -3))
+    $('person').onchange = () => hidden('subset', value('person') !== '-3')
+    hidden('subset', true)
+    if (!project.report) $('person').value = '0'
     $('person').add(new Option('全部角色 · 依次采访', -2))
     render()
     showView(project.report ? 'analysis' : 'graph')
@@ -474,7 +547,10 @@
           if (changed) openProject()
           else render()
           const n = project.events.length
-          if (n === project.size * project.rounds) {
+          if (preparation(project)) setText('stage', (project.advanced && !project.ontology ? '设计本体' :
+            project.advanced && project.indexed < Math.ceil(project.material.length / 4000) ? '抽取资料关系' : '生成角色日程') +
+            ' · 剩余 ' + preparation(project) + ' 步')
+          else if (n === project.size * project.rounds) {
             if (!enteredReport) showView('analysis')
             enteredReport = true
             setText('stage', project.plan ? '正在撰写报告…' : '正在规划报告…')
@@ -499,19 +575,19 @@
     if (running) return
     const fresh = action === 'create', chat = action === 'interview'
     if (fresh && (!value('material') || !value('subject'))) return notice('请填写项目名称和资料')
-    if (chat && (!project.report || !value('query'))) return notice('请完成推演后输入采访问题')
+    if (chat && !value('query')) return notice('请输入采访问题')
     let settings
     try { settings = config() } catch (e) { go('settings'); notice(e.message); return }
-    const size = fresh ? +value('size') : project.size
-    const rounds = fresh ? +value('count') : project.rounds
+    const p = fresh ? options() : project
     const selected = +value('person')
-    const targets = chat && selected === -2 ? project.actors.map((a, i) => i) : [selected]
-    const tools = fresh ? value('tools') === '1' : project.tools
-    const extra = tools ? 2 - (fresh ? 0 : (project.trace || []).length) : 0
-    const split = fresh ? value('channels') === '2' : project.split
-    const remaining = (size * rounds - (fresh ? 0 : project.events.length)) * (split ? 2 : 1)
-    const calls = chat ? targets.length : extra + remaining + (fresh ? 5 : 4 - researchSteps(project) - (project.draft ? 1 : 0))
-    if (chat && project.interviews.length + calls > 20) return notice('每个项目最多保存 20 次采访')
+    if (chat && selected === -1 && !p.report) return notice('报告生成后才能向分析师提问')
+    const targets = chat && selected === -2 ? p.actors.map((a, i) => i) :
+      chat && selected === -3 ? Array.from($('subset').querySelectorAll('input:checked')).map(box => +box.value) : [selected]
+    if (!targets.length) return notice('请选择采访对象')
+    const extra = p.tools ? (p.budget || 2) - (p.toolSpent || (p.trace || []).length) : 0
+    const remaining = (p.size * p.rounds - (fresh ? 0 : p.events.length)) * (p.split ? 2 : 1)
+    const calls = chat ? targets.length : preparation(p) + extra + remaining + (fresh ? 5 : 4 - researchSteps(p) - (p.draft ? 1 : 0))
+    if (chat && p.interviews.length + calls > 100) return notice('每个项目最多保存 100 次采访')
     if (!fresh && (project.url !== settings.url || project.model !== settings.model)) {
       return notice('请切回 ' + project.model + ' · ' + project.url)
     }
@@ -529,7 +605,7 @@
         }
         $('query').value = ''
       } else {
-        const args = fresh ? { title: value('subject'), material: value('material'), size, rounds, tools, split } : { id: project.id }
+        const args = fresh ? Object.assign({ title: value('subject') }, p) : { id: project.id }
         if (!fresh && !$('news').hidden && value('news')) args.injection = value('news')
         if (!fresh) render()
         if (!task || !task.start(JSON.stringify(Object.assign({ action }, args, settings)), key)) throw Error('无法启动，请在应用内重试')
@@ -540,24 +616,44 @@
   }
   $('launch').onclick = () => execute('create')
   $('resume').onclick = () => execute('step')
+  $('deleteReport').onclick = async () => {
+    if (running || !confirm('删除报告、调查记录和分析师问答？保留角色行动和角色采访。')) return
+    lock(true)
+    try { project = await native('deleteReport', { id: project.id }); openProject() }
+    catch (e) { notice(e.message) }
+    finally { unlock() }
+  }
+  $('optimize').onclick = async () => {
+    if (running || !value('query')) return notice('请先输入采访问题')
+    let settings
+    try { settings = config() } catch (e) { notice(e.message); return }
+    if (settings.url !== project.url || settings.model !== project.model) return notice('请切回项目的模型和地址')
+    if (!confirm('将发送资料和原问题至 ' + settings.url + '，调用一次模型，可能产生费用。继续？')) return
+    lock(true)
+    try {
+      const result = await native('optimize', Object.assign({ id: project.id, question: value('query') }, settings), value('key'))
+      if (confirm('使用建议问题？\n\n' + result.question)) $('query').value = result.question
+    } catch (e) { notice(e.message) }
+    finally { unlock() }
+  }
   $('interview').onclick = () => execute('interview')
-  for (let i = 1; i <= 10; i++) $('forkTotal').add(new Option(i, i))
+  for (let i = 1; i <= 72; i++) $('forkTotal').add(new Option(i, i))
   $('fork').onclick = async () => {
     const round = +value('forkAt'), rounds = +value('forkTotal'), title = value('forkName')
     if (!title || rounds < round) return notice('请填写分支名称，总轮数不能小于保留轮数')
-    const tools = value('forkTools') === '1'
+    const tools = budget('forkTools') > 0
     lock(true)
     try {
-      project = await native('fork', { id: project.id, round, rounds, title, tools })
+      project = await native('fork', { id: project.id, round, rounds, title, tools, budget: budget('forkTools') })
       openProject()
       notice('分支已保存，点击继续推演后才会调用模型')
     } catch (e) { notice(e.message) }
     finally { unlock() }
   }
   $('configExport').onclick = () => {
-    const { title, model, actors, size, rounds, news, tools, split } = project
+    const { title, model, actors, size, rounds, news, tools, split, scheduledMode, minutes, forumMinutes, startHour, seed, topics, direction, scheduled, ontology, budget } = project
     if (confirm('将导出项目名称、模型名称、角色档案和新增事件，可能含有资料摘录。继续？')) {
-      window.PocketFiles.saveConfig(JSON.stringify({ title, model, actors, size, rounds, news, tools, split }, null, 2))
+      window.PocketFiles.saveConfig(JSON.stringify({ title, model, actors, size, rounds, news, tools, split, scheduledMode, minutes, forumMinutes, startHour, seed, topics, direction, scheduled, ontology, budget }, null, 2))
     }
   }
   $('again').onclick = () => {
@@ -565,12 +661,14 @@
     $('subject').value = project.title
     $('material').value = project.material
     $('size').value = project.size
-    if (![1, 3, 5, 10].includes(project.rounds) && !$('count').querySelector('option[value="' + project.rounds + '"]')) {
+    if (![1, 3, 5, 10, 24, 48, 72].includes(project.rounds) && !$('count').querySelector('option[value="' + project.rounds + '"]')) {
       $('count').add(new Option(project.rounds, project.rounds))
     }
     $('count').value = project.rounds
-    $('channels').value = project.split ? '2' : '1'
-    $('tools').value = project.tools ? '1' : '0'
+    $('schema').value = project.advanced ? '1' : '0'
+    for (const id of ['startHour', 'minutes', 'forumMinutes']) if (project[id] != null) $(id).value = project[id]
+    $('channels').value = project.scheduledMode ? '3' : project.split ? '2' : '1'
+    $('tools').value = project.budget === 12 ? '2' : project.tools ? '1' : '0'
     lengthLabel()
     switchMode('deep')
     go('home')
@@ -591,7 +689,7 @@
       lines.push('## 报告补查')
       for (const item of p.trace) {
         const sources = item.results.map(row => item.tool === '记录' ? '#' + row['编号'] :
-          row.from + ' → ' + row.relation + ' → ' + row.to)
+          row.from ? row.from + ' → ' + row.relation + ' → ' + row.to : JSON.stringify(row))
         lines.push('第 ' + item.section + ' 节 · ' + item.tool + '「' + item.query + '」 · ' + (sources.join('、') || '无匹配'))
       }
     }
@@ -600,7 +698,7 @@
       ' → ' + f.to + (f.quote ? ' · ' + f.quote : '') + (f.record ? ' · #' + f.record : '')))
     lines.push('## 行动记录')
     p.news.forEach(n => lines.push('第 ' + n.round + ' 轮新增事件：' + n.text))
-    p.events.forEach((e, i) => lines.push('#' + (i + 1) + ' 第 ' + e.round + ' 轮 · ' + person(p, e.actor) +
+    p.events.forEach((e, i) => !(e.microIdle && e.forumIdle) && lines.push('#' + (i + 1) + ' 第 ' + e.round + ' 轮 · ' + person(p, e.actor) +
       '\n\n' + e.action + '\n\n论坛' + (e.reply ? '回复 #' + e.reply : '发帖') + '：' + e.forum))
     p.interviews.forEach(t => lines.push('## ' + person(p, t.actor) + ' · ' + t.question, t.answer))
     window.PocketFiles.save(lines.join('\n\n'))
