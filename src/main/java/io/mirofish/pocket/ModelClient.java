@@ -33,6 +33,10 @@ final class ModelClient {
     }
 
     static String request(String endpoint, String key, String body) throws IOException {
+        return request(endpoint, key, body, 120000);
+    }
+
+    static String request(String endpoint, String key, String body, int timeout) throws IOException {
         String result = "", error = "";
         HttpsURLConnection conn = null;
         try {
@@ -43,7 +47,7 @@ final class ModelClient {
             conn = (HttpsURLConnection) uri.toURL().openConnection();
             conn.setInstanceFollowRedirects(false);
             conn.setConnectTimeout(15000);
-            conn.setReadTimeout(120000);
+            conn.setReadTimeout(timeout);
             conn.setRequestMethod("POST");
             conn.setDoOutput(true);
             conn.setRequestProperty("Content-Type", "application/json");
@@ -66,8 +70,9 @@ final class ModelClient {
                     if (data.length() + n > 1000000) throw new IOException();
                     data.append(chunk, 0, n);
                 }
-                result = new JSONObject(data.toString()).getJSONArray("choices").getJSONObject(0)
-                    .getJSONObject("message").getString("content").trim();
+                JSONObject choice = new JSONObject(data.toString()).getJSONArray("choices").getJSONObject(0);
+                result = choice.getJSONObject("message").getString("content").trim();
+                if ("length".equals(choice.optString("finish_reason"))) error = "模型输出被截断，请换用更简洁的模型后重试。";
                 if (result.isEmpty() || result.equals("null")) error = "模型没有返回文本";
             }
         } catch (java.net.SocketTimeoutException e) {

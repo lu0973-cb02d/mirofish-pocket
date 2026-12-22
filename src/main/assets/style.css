@@ -74,3 +74,6 @@ summary{cursor:pointer;color:#006f67}
 @media(min-width:600px){.hero svg{right:0}.hero div{padding-left:30px}}
 #stats{background:#e7f6f2;padding:10px;border-radius:10px;color:#036e63;font-size:13px}
 #facts{max-height:32vh;overflow:auto}#facts>div{padding:8px 0;border-bottom:1px solid #dfebed}#facts p{margin:3px 0}
+.references{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:6px 0 14px}
+.references button{width:auto;min-width:44px;min-height:44px;color:#075e55;background:#e2f5f1}
+#events .selected-record{border:2px solid #008378;background:#effdfa}

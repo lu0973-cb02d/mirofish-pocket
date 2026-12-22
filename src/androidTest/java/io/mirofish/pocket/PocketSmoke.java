@@ -173,6 +173,9 @@ public final class PocketSmoke extends Instrumentation {
             await("el('outline').textContent.includes('记录「居民」') && el('outline').textContent.includes('图谱「乘客」')");
             await("el('result').textContent.includes('native-report-24') && !el('interview').disabled");
             await("el('events').children.length===9 && el('source').textContent.includes('增加班次')");
+            await("el('result').textContent.includes('高度重复') && el('result').textContent.includes('未找到对应记录')"
+                    + " && !el('result').textContent.includes('#999') && el('result').textContent.includes('非模型引用')");
+            await("el('outline').querySelector('.references button').click(), !el('feed').hidden && el('record-1').classList.contains('selected-record')");
             await("el('person').value='1', el('query').value='why?', el('interview').click(), true");
             await("el('talks').textContent.includes('actor-answer') && !el('remove').disabled");
             await("el('remove').click(), true");

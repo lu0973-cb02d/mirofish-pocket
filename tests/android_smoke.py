@@ -73,6 +73,8 @@ class Model(BaseHTTPRequestHandler):
                     {"sections": [{"title": name, "query": name} for name in names]}
                 )
             elif 20 <= index <= 24:
+                assert data["max_tokens"] == 512
+                assert len(context["前文摘要"]) == max(0, index - 22)
                 assert context["命中数量"] == 3
                 assert any(e["origin"] == "模拟行动" for e in context["图谱证据"])
                 assert len(context["全局统计"]) == 3
@@ -88,7 +90,7 @@ class Model(BaseHTTPRequestHandler):
                     if index == 22:
                         assert context["补查结果"][1]["results"]
                     assert "如需补查" not in messages[0]["content"]
-                    reply = f"native-report-{index}"
+                    reply = "首轮记录 #1" if index < 24 else "native-report-24 #999"
             elif index == 25:
                 assert context["指定角色"]["name"] == names[1]
                 assert context["个人记忆"] == ["private1"] * 3

@@ -68,7 +68,7 @@ final class Research {
             String response = Studio.ask(project, key,
                     "为推演报告规划恰好三节，分别覆盖关键转折、观点传播、风险与验证。每节指定一个在公开记录中出现的角色全名或关键词用于检索。"
                     + "只输出 JSON，格式为 {\"sections\":[{\"title\":\"章节标题\",\"query\":\"检索词\"}]}。",
-                    new Social(project, -1).context(project));
+                    new Social(project, -1).context(project), true);
             project.put("plan", outline(response)).put("sections", new JSONArray());
             return;
         }
@@ -87,8 +87,17 @@ final class Research {
         boolean more = project.optBoolean("tools") && trace.length() < 2;
         String options = more ? "如需补查，可只输出一个JSON对象，tool为记录或图谱，query为短关键词，"
                 + "例如 {\"tool\":\"记录\",\"query\":\"关键词\"}。已有证据足够时直接写正文。" : "";
-        String text = Studio.ask(project, key, "撰写当前章节正文，引用公开记录编号和轮次，解释统计含义。"
-                + "说明证据缺口，不编造事实。正文使用中文纯文本。" + options, evidence);
+        String[] focus = {"比较最早和最新的行动，指出一个转折。只有一轮时明确尚无法判断变化。",
+                "只分析谁回复或传播了谁的观点，若无人互动就指出传播证据不足。",
+                "只写一个未解决的风险和可测量的验证方法，不预测结果。"};
+        JSONArray previous = new JSONArray();
+        for (int i = 0; i < sections.length(); i++) {
+            String body = sections.getJSONObject(i).getString("text");
+            previous.put(body.substring(0, Math.min(180, body.length())));
+        }
+        evidence.put("前文摘要", previous);
+        String text = Studio.ask(project, key, focus[number - 1]
+                + "不要复述前文。用 #编号 引用相关公开记录，例如 #1。禁止编造数据。只写正文，中文120字以内。" + options, evidence, true);
         if (project.optBoolean("tools") && (text.trim().startsWith("{") || text.trim().startsWith("```json"))) {
             JSONObject call = Studio.parse(text);
             String tool = Studio.text(call, "tool", 8), query = Studio.text(call, "query", 32);
@@ -100,13 +109,14 @@ final class Research {
             project.put("trace", trace);
             return;
         }
-        sections.put(new JSONObject().put("title", current.getString("title")).put("text", text)
+        sections.put(ReportEvidence.section(evidence, sections, text).put("title", current.getString("title"))
                 .put("query", current.getString("query")).put("hits", evidence.getInt("命中数量")));
         if (sections.length() == plan.length()) {
             StringBuilder report = new StringBuilder();
             for (int i = 0; i < sections.length(); i++) {
                 JSONObject part = sections.getJSONObject(i);
                 report.append(part.getString("title")).append("\n\n").append(part.getString("text")).append("\n\n");
+                if (part.has("sourceNote")) report.append(part.getString("sourceNote")).append("\n\n");
             }
             project.put("report", report.toString().trim());
         }

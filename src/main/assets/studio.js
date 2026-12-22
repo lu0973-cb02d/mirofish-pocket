@@ -230,6 +230,7 @@
       const name = p.actors[e.actor].name
       if (!(e.action + e.forum + name).toLowerCase().includes(q)) return
       const card = add(list, 'section')
+      card.id = 'record-' + (i + 1)
       add(card, 'strong', '#' + (i + 1) + '　' + name)
       add(card, 'p', '第 ' + e.round + ' 轮 · ' + hits + ' 次互动').className = 'hint'
       if (value('platform') !== 'forum') {
@@ -270,6 +271,23 @@
     if (p.plan) p.plan.forEach((item, i) => {
       const label = p.sections[i] ? '命中 ' + p.sections[i].hits + ' 条' : '待撰写'
       add($('outline'), 'p', item.title + ' · 检索「' + item.query + '」' + label).className = 'hint'
+      const part = p.sections[i]
+      if (!part || !part.sources) return
+      const links = add($('outline'), 'div')
+      links.className = 'references'
+      add(links, 'small', part.suggested ? '本机参考' : '模型引用')
+      for (const id of part.sources) {
+        const button = add(links, 'button', '#' + id)
+        button.onclick = () => {
+          $('platform').value = 'both'
+          $('search').value = ''
+          showView('feed')
+          timeline()
+          const record = $('record-' + id)
+          record.classList.add('selected-record')
+          record.scrollIntoView({ block: 'center' })
+        }
+      }
     })
     for (const tool of p.trace || []) {
       add($('outline'), 'p', '第 ' + tool.section + ' 节 · ' + tool.tool + '「' + tool.query + '」 · 返回 ' + tool.count + ' 条').className = 'hint'
@@ -401,6 +419,7 @@
     $('material').value = project.material
     $('size').value = project.size
     $('count').value = project.rounds
+    $('tools').value = project.tools ? '1' : '0'
     lengthLabel()
     switchMode('deep')
     go('home')
