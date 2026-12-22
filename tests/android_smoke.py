@@ -42,6 +42,7 @@ class Model(BaseHTTPRequestHandler):
                             "from": "社区",
                             "relation": "试行",
                             "to": "夜间公交",
+                            "toKind": "交通",
                             "quote": "社区拟试行夜间公交",
                         },
                         {
@@ -93,13 +94,22 @@ class Model(BaseHTTPRequestHandler):
                     reply = "首轮记录 #1" if index < 24 else "native-report-24 #999"
             elif index == 25:
                 assert context["指定角色"]["name"] == names[1]
-                assert context["个人记忆"] == ["private1"] * 3
+                assert [e["编号"] for e in context["个人记忆"]] == [2, 5, 8]
+                assert context["我的关系"] == []
+                assert all(e["备忘"] == "private1" for e in context["个人记忆"])
                 reply = "actor-answer"
             else:
                 offset = index - 9 - int(index > 12)
                 actor, turn = offset % 3, offset // 3
                 assert context["指定角色"]["name"] == names[actor]
-                assert context["个人记忆"] == [f"private{actor}"] * turn
+                assert [e["备忘"] for e in context["个人记忆"]] == [f"private{actor}"] * turn
+                if actor == 0:
+                    assert context["指定角色"]["goal"] == "保障通勤"
+                if turn == 2 and actor < 2:
+                    link = context["我的关系"][0]
+                    assert link["状态"] == ["mute", "follow"][actor]
+                    assert link["ref"] == actor + 2
+                    assert link["起始轮次"] == 2
                 if turn == 2 and actor == 0:
                     assert len(context["公开记录"]) == 4
                     assert all(row["角色"] != names[1] for row in context["公开记录"])
@@ -113,15 +123,14 @@ class Model(BaseHTTPRequestHandler):
                     assert target["论坛得票"] == 1 and target["传播分"] == 2
                 if turn:
                     assert context["外部事件"][0]["text"] == "增加班次"
+                decision = [["post"] * 3, ["mute", "follow", "repost"], ["unmute", "unfollow", "post"]]
                 reply = json.dumps(
                     {
                         "action": "action",
                         "forum": "post",
                         "reply": int(turn > 0),
-                        "type": ["mute", "follow", "repost"][actor]
-                        if turn == 1
-                        else "post",
-                        "ref": [2, 3, 1][actor] if turn == 1 else 0,
+                        "type": decision[turn][actor],
+                        "ref": [2, 3, 1][actor] if turn else 0,
                         "vote": int(turn == 1 and actor == 2),
                         "memory": f"private{actor}",
                     }

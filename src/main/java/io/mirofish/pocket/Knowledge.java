@@ -34,6 +34,10 @@ final class Knowledge {
                         || !source.contains(from) || !source.contains(to)) continue;
                 JSONObject fact = edge(from, relation, to, 0);
                 if (!seen.add(fact.toString())) continue;
+                for (String key : new String[]{"fromKind", "toKind"}) {
+                    String kind = triple.optString(key).trim();
+                    if (!kind.isEmpty() && kind.length() <= 12) fact.put(key, kind);
+                }
                 facts.put(fact.put("origin", "资料摘录").put("quote", source)
                         .put("offset", material.indexOf(source)));
             }
@@ -54,7 +58,7 @@ final class Knowledge {
             int index = events.getJSONObject(target - 1).getInt("actor");
             String other = actors.getJSONObject(index).getString("name");
             String relation = key.equals("reply") ? "回复" : event.getString("type");
-            if (relation.equals("mute")) continue;
+            if (relation.equals("mute") || relation.equals("unmute")) continue;
             p.getJSONArray("graph").put(edge(author, relation, other, event.getInt("round"))
                     .put("origin", "模拟行动").put("record", events.length()).put("target", target));
         }

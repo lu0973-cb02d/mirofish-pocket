@@ -107,6 +107,27 @@ public final class PocketSmoke extends Instrumentation {
             throw new AssertionError("PDF text import");
     }
 
+    private void checkLongMemory() throws Exception {
+        org.json.JSONArray actors = new org.json.JSONArray(), events = new org.json.JSONArray();
+        org.json.JSONObject project = new org.json.JSONObject().put("title", "社区")
+                .put("actors", actors).put("events", events).put("news", new org.json.JSONArray());
+        for (int i = 0; i < 8; i++)
+            actors.put(new org.json.JSONObject().put("name", "person" + i).put("goal", "goal"));
+        for (int i = 0; i < 80; i++)
+            events.put(new org.json.JSONObject().put("actor", i % 8).put("round", 1 + i / 8)
+                    .put("reply", 0).put("forum", "forum").put("action", "action")
+                    .put("memory", i == 0 ? "夜班公交" : i % 8 == 0 ? "日常" : "其他角色的备忘"));
+        org.json.JSONObject data = new Social(project, 0).context(project, "夜班公交");
+        org.json.JSONArray notes = data.getJSONArray("个人记忆");
+        if (notes.length() != 3 || notes.getJSONObject(0).getInt("编号") != 1
+                || notes.getJSONObject(2).getInt("编号") != 73 || data.toString().contains("其他角色的备忘")
+                || data.getJSONArray("公开记录").length() != 16)
+            throw new AssertionError("Long memory recall");
+        org.json.JSONObject publicData = new Social(project, -1).context(project);
+        if (publicData.has("个人记忆") || publicData.getJSONArray("公开记录").length() != 80)
+            throw new AssertionError("Analyst archive");
+    }
+
     @Override public void onStart() {
         Bundle output = new Bundle();
         try {
@@ -116,6 +137,7 @@ public final class PocketSmoke extends Instrumentation {
             await("document.getElementById('launch') && document.getElementById('launch').offsetWidth > 0 && typeof window.PocketModel === 'object'");
             int visible = visibleButtonPixels();
             checkDocuments();
+            checkLongMemory();
             await("document.getElementById('base').value = 'https://127.0.0.1:1', true");
             for (int orientation : new int[]{ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
                     ActivityInfo.SCREEN_ORIENTATION_PORTRAIT}) {
@@ -151,6 +173,9 @@ public final class PocketSmoke extends Instrumentation {
             await("document.getElementById('stream').textContent.includes('reply7')");
             await("el('deep').click(), el('tools').value='1', el('launch').click(), el('earlyPause').click(), true");
             await("!el('workspace').hidden && !el('resume').disabled && !el('continuation').hidden");
+            await("el('entityType').value='交通', el('entityType').onchange(), el('entityName').options.length===2");
+            await("el('graph').querySelector('textarea').value='保障通勤', el('graph').querySelector('.saveProfile').click(), true");
+            await("el('graph').textContent.includes('手动设定 · 保障通勤') && !el('resume').disabled");
             await("el('resume').click(), true");
             await("el('notice').textContent.includes('429') && !el('resume').disabled && !el('continuation').hidden");
             await("el('back').click(), true");
@@ -176,8 +201,19 @@ public final class PocketSmoke extends Instrumentation {
             await("el('result').textContent.includes('高度重复') && el('result').textContent.includes('未找到对应记录')"
                     + " && !el('result').textContent.includes('#999') && el('result').textContent.includes('非模型引用')");
             await("el('outline').querySelector('.references button').click(), !el('feed').hidden && el('record-1').classList.contains('selected-record')");
-            await("el('person').value='1', el('query').value='why?', el('interview').click(), true");
+            await("el('person').value='1', el('query').value='private1', el('interview').click(), true");
             await("el('talks').textContent.includes('actor-answer') && !el('remove').disabled");
+            await("el('talks').textContent.includes('#2、#5、#8') && el('connections').textContent.includes('暂无生效')");
+            await("el('historyAt').value='2', el('historyAt').onchange(), el('connections').textContent.includes('乘客 → 静音 → 居民')"
+                    + " && el('connections').textContent.includes('居民 → 关注 → 运营方')");
+            await("el('forkAt').value='1', el('forkTotal').value='5', el('fork').click(), true");
+            await("el('events').children.length===3 && !el('resume').disabled && !el('continuation').hidden"
+                    + " && !el('source').textContent.includes('增加班次') && el('talks').children.length===0"
+                    + " && !el('result').textContent.includes('native-report-24') && el('historyAt').options.length===2");
+            await("el('remove').click(), true");
+            await("el('library').querySelectorAll('button').length===1");
+            await("el('library').querySelector('button').click(), true");
+            await("el('events').children.length===9 && el('result').textContent.includes('native-report-24')");
             await("el('remove').click(), true");
             await("el('library').textContent.includes('还没有项目')");
             output.putString("stream", "Pocket smoke passed, button samples=" + visible);

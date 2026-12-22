@@ -81,6 +81,10 @@
     modes.forEach(m => $(m).classList.toggle('active', m === mode))
     hidden('scenario', mode === 'local')
     hidden('lab', mode !== 'local')
+    for (const option of $('count').options) {
+      option.disabled = mode !== 'deep' && ![1, 3, 5].includes(+option.value)
+    }
+    if (mode !== 'deep' && ![1, 3, 5].includes(+value('count'))) $('count').value = '3'
     hidden('toolsLabel', mode !== 'deep')
     hidden('sizeLabel', mode !== 'deep')
     hidden('launch', mode !== 'deep')
@@ -146,6 +150,21 @@
   function evidence(p, panel) {
     const card = add(panel, 'section')
     add(card, 'h2', '关系证据')
+    const entities = new Map(p.actors.map(a => [a.name, a.kind]))
+    for (const f of p.graph) {
+      if (!entities.has(f.from)) entities.set(f.from, f.fromKind || '资料实体')
+      if (!entities.has(f.to)) entities.set(f.to, f.toKind || '资料实体')
+    }
+    const typesMenu = add(card, 'select')
+    typesMenu.id = 'entityType'
+    typesMenu.setAttribute('aria-label', '按类型查看实体')
+    typesMenu.add(new Option('所有类型', ''))
+    for (const kind of new Set(entities.values())) typesMenu.add(new Option(kind, kind))
+    const entity = add(card, 'select')
+    entity.id = 'entityName'
+    entity.setAttribute('aria-label', '选择实体')
+    const summary = add(card, 'p')
+    summary.className = 'hint'
     const input = add(card, 'input')
     input.placeholder = '查找实体、关系或原文'
     input.type = 'search'
@@ -153,25 +172,47 @@
     round.setAttribute('aria-label', '图谱时间线')
     round.add(new Option('全部轮次', -1))
     round.add(new Option('初始资料与假设', 0))
-    for (let n = 1; n <= p.rounds; n++) round.add(new Option('第 ' + n + ' 轮行动', n))
+    for (let n = 1; n <= Math.floor(p.events.length / p.size); n++) round.add(new Option('第 ' + n + ' 轮行动', n))
     const list = add(card, 'div')
     list.id = 'facts'
     const draw = () => {
       list.textContent = ''
+      let incoming = 0, outgoing = 0
+      const accepted = new Set()
+      entities.forEach((kind, name) => {
+        if ((!typesMenu.value || kind === typesMenu.value) && (!entity.value || name === entity.value)) accepted.add(name)
+      })
       for (const f of p.graph) {
+        if (f.round > +$('historyAt').value) continue
+        if (!accepted.has(f.from) && !accepted.has(f.to)) continue
         if (+round.value !== -1 && f.round !== +round.value) continue
         const rel = f.origin === '模拟行动' ? (types[f.relation] || f.relation) : f.relation
         const line = f.from + ' → ' + rel + ' → ' + f.to
         if (!(line + (f.quote || '')).toLowerCase().includes(input.value.trim().toLowerCase())) continue
+        if (accepted.has(f.from)) outgoing++
+        if (accepted.has(f.to)) incoming++
         const row = add(list, 'div')
         add(row, 'p', line)
         add(row, 'small', f.origin + (f.record ? ' · 第 ' + f.round + ' 轮 #' + f.record + ' → #' + f.target : ''))
         if (f.quote) add(row, 'p', '「' + f.quote + '」').className = 'hint'
       }
+      summary.textContent = accepted.size + ' 个实体 · ' + list.children.length + ' 条关系 · 发出 ' + outgoing + ' · 指向 ' + incoming
       if (!list.children.length) list.textContent = '没有匹配的关系'
     }
-    input.oninput = round.onchange = draw
-    draw()
+    typesMenu.onchange = () => {
+      entity.options.length = 0
+      entity.add(new Option('所有实体', ''))
+      entities.forEach((kind, name) => {
+        if (!typesMenu.value || kind === typesMenu.value) entity.add(new Option(name, name))
+      })
+      draw()
+    }
+    input.oninput = entity.onchange = round.onchange = draw
+    $('historyAt').addEventListener('change', () => {
+      if (+round.value > +$('historyAt').value) round.value = '-1'
+      draw()
+    })
+    typesMenu.onchange()
   }
   function graph(p) {
     const panel = $('graph')
@@ -184,37 +225,109 @@
       return node
     }
     if (p.selection) add(card, 'small', p.selection)
+    const timeLabel = add(card, 'label', '关系与记忆回放')
+    const at = add(timeLabel, 'select')
+    at.id = 'historyAt'
+    at.add(new Option('初始关系', 0))
+    const completed = Math.floor(p.events.length / p.size)
+    for (let i = 1; i <= completed; i++) at.add(new Option('第 ' + i + ' 轮结束时', i))
+    at.value = completed
     const canvas = svg('svg', { viewBox: '0 0 320 280', role: 'img', 'aria-label': '角色关系网络' }, card)
     const points = p.actors.map((a, i) => {
       const angle = i * 2 * Math.PI / p.size
       return { x: 160 + Math.sin(angle) * 107, y: 130 - Math.cos(angle) * 96 }
     })
+    const links = svg('g', {}, canvas)
     points.forEach((a, i) => {
       const b = points[p.actors.findIndex(other => other.name === p.actors[i].target)]
       if (!b) return
-      svg('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: '#83c6bf', 'stroke-width': 2 }, canvas)
+      svg('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: '#bdd7d3', 'stroke-width': 2 }, canvas)
     })
     points.forEach((a, i) => {
       svg('circle', { cx: a.x, cy: a.y, r: 17, fill: ['#b0f2dc', '#ffd2a0', '#a9dbf6'][i % 3] }, canvas)
       svg('text', { x: a.x, y: a.y + 4, 'text-anchor': 'middle' }, canvas).textContent = i + 1
       svg('text', { x: a.x, y: a.y + 34, 'text-anchor': 'middle' }, canvas).textContent = [...p.actors[i].name].slice(0, 6).join('')
     })
+    const status = add(card, 'div')
+    status.id = 'connections'
+    const activity = add(panel, 'div')
+    const redraw = () => {
+      links.textContent = status.textContent = activity.textContent = ''
+      const byPair = new Map()
+      const events = p.events.filter(e => e.round <= +at.value)
+      events.forEach((e, index) => {
+        if (!e.ref) return
+        const other = p.events[e.ref - 1].actor
+        const id = e.actor + '/' + other
+        if (['follow', 'mute'].includes(e.type)) byPair.set(id, { e, other, index })
+        if (['unfollow', 'unmute'].includes(e.type)) byPair.delete(id)
+      })
+      add(status, 'small', '浅色为初始关系 · 绿色为关注 · 橙色为静音')
+      byPair.forEach(({ e, other, index }) => {
+        const a = points[e.actor], b = points[other]
+        svg('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: e.type === 'mute' ? '#d47820' : '#008378', 'stroke-width': 4 }, links)
+        add(status, 'p', person(p, e.actor) + ' → ' + types[e.type] + ' → ' + person(p, other) + ' · #' + (index + 1))
+      })
+      if (!byPair.size) add(status, 'p', '本轮暂无生效的关注或静音')
+      actorCards(p, activity, events)
+    }
+    at.onchange = redraw
+    redraw()
     evidence(p, panel)
+    panel.appendChild(activity)
+  }
+  function actorCards(p, panel, events) {
     p.actors.forEach((actor, i) => {
       const entry = add(panel, 'section')
       add(entry, 'strong', (i + 1) + '　' + actor.name + ' · ' + actor.kind)
       add(entry, 'p', actor.source ? '资料摘录 · ' + actor.source : '无直接引文 · 模型假设').className = 'hint'
-      add(entry, 'p', actor.goal)
+      add(entry, 'p', (actor.edited ? '手动设定 · ' : '') + actor.goal)
+      if (!running && !p.events.length) {
+        const editor = add(entry, 'details')
+        add(editor, 'summary', '修改角色类型与目标')
+        const kind = add(add(editor, 'label', '实体类型'), 'input')
+        kind.value = actor.kind
+        kind.maxLength = 12
+        const goal = add(add(editor, 'label', '背景和目标'), 'textarea')
+        goal.value = actor.goal
+        goal.maxLength = 120
+        const save = add(editor, 'button', '保存角色')
+        save.className = 'secondary saveProfile'
+        save.onclick = async () => {
+          if (running || !goal.value.trim() || !kind.value.trim()) return notice('请填写类型和目标')
+          lock(true)
+          try {
+            project = await native('profile', { id: p.id, actor: i, goal: goal.value, kind: kind.value })
+            notice('角色已保存')
+          } catch (e) { notice(e.message) }
+          finally { unlock() }
+        }
+      }
       add(entry, 'small', actor.target ? actor.relation + ' → ' + actor.target : '暂无明确的对外关系')
-      const notes = p.events.filter(e => e.actor === i)
+      const notes = events.filter(e => e.actor === i)
+      const received = events.filter(e => e.reply && p.events[e.reply - 1].actor === i)
+      add(entry, 'p', '发起回复 ' + notes.filter(e => e.reply).length + ' · 收到回复 ' + received.length +
+        ' · 收到转发或引用 ' + events.filter(e => ['quote', 'repost'].includes(e.type) && p.events[e.ref - 1].actor === i).length).className = 'hint'
       if (notes.length) {
         const detail = add(entry, 'details')
         add(detail, 'summary', '角色记忆 · ' + notes.length)
-        notes.forEach(e => add(detail, 'p', '第 ' + e.round + ' 轮　' + e.memory))
+        const search = add(detail, 'input')
+        search.placeholder = '查找该角色的备忘'
+        const list = add(detail, 'div')
+        const draw = () => {
+          list.textContent = ''
+          notes.filter(e => e.memory.toLowerCase().includes(search.value.trim().toLowerCase())).forEach(e => {
+            add(list, 'p', '#' + (p.events.indexOf(e) + 1) + ' · 第 ' + e.round + ' 轮　' + e.memory)
+            if (e.recalled && e.recalled.length) add(list, 'small', '决策前提供的记忆 #' + e.recalled.join('、#'))
+          })
+          if (!list.children.length) list.textContent = '没有匹配的备忘'
+        }
+        search.oninput = draw
+        draw()
       }
     })
   }
-  const types = { post: '发动态', like: '点赞', repost: '转发', quote: '引用', follow: '关注', mute: '静音', pass: '不发言' }
+  const types = { post: '发动态', like: '点赞', repost: '转发', quote: '引用', follow: '关注', mute: '静音', unmute: '解除静音', unfollow: '取消关注', pass: '不发言' }
   function timeline() {
     const p = project
     const list = $('events')
@@ -254,7 +367,16 @@
     const p = project
     setText('projectName', p.title)
     setText('metadata', p.size + ' 位角色　·　' + p.rounds + ' 轮　·　' + p.events.length + ' 条行动')
-    setText('source', p.model + '\n' + p.url + '\n\n' + p.material +
+    if (!running) {
+      const completed = Math.floor(p.events.length / p.size)
+      $('forkAt').options.length = 0
+      for (let i = 0; i <= completed; i++) $('forkAt').add(new Option(i ? '第 ' + i + ' 轮' : '初始关系', i))
+      $('forkAt').value = completed
+      $('forkTotal').value = p.rounds
+      $('forkName').value = Array.from(p.title).slice(0, 24).join('') + ' · 分支'
+      $('forkTools').value = p.tools ? '1' : '0'
+    }
+    setText('source', (p.parent ? '源项目 #' + p.parent + ' · 保留至第 ' + p.forkRound + ' 轮\n' : '') + p.model + '\n' + p.url + '\n\n' + p.material +
       p.news.map(n => '\n第 ' + n.round + ' 轮新增事件：' + n.text).join(''))
     $('meter').max = 5 + p.size * p.rounds
     $('meter').value = 1 + p.events.length + researchSteps(p)
@@ -300,6 +422,7 @@
       const entry = add($('talks'), 'div')
       add(entry, 'small', person(p, item.actor) + ' · ' + item.question)
       add(entry, 'pre', item.answer)
+      if (item.recalled && item.recalled.length) add(entry, 'small', '采访时提供的记忆 #' + item.recalled.join('、#'))
     })
     $('talks').scrollTop = $('talks').scrollHeight
   }
@@ -413,11 +536,33 @@
   $('launch').onclick = () => execute('create')
   $('resume').onclick = () => execute('step')
   $('interview').onclick = () => execute('interview')
+  for (let i = 1; i <= 10; i++) $('forkTotal').add(new Option(i, i))
+  $('fork').onclick = async () => {
+    const round = +value('forkAt'), rounds = +value('forkTotal'), title = value('forkName')
+    if (!title || rounds < round) return notice('请填写分支名称，总轮数不能小于保留轮数')
+    const tools = value('forkTools') === '1'
+    lock(true)
+    try {
+      project = await native('fork', { id: project.id, round, rounds, title, tools })
+      openProject()
+      notice('分支已保存，点击继续推演后才会调用模型')
+    } catch (e) { notice(e.message) }
+    finally { unlock() }
+  }
+  $('configExport').onclick = () => {
+    const { title, model, actors, size, rounds, news, tools } = project
+    if (confirm('将导出项目名称、模型名称、角色档案和新增事件，可能含有资料摘录。继续？')) {
+      window.PocketFiles.saveConfig(JSON.stringify({ title, model, actors, size, rounds, news, tools }, null, 2))
+    }
+  }
   $('again').onclick = () => {
     if (!confirm('将当前项目资料复制到工作台？工作台上未提交的输入将被覆盖。')) return
     $('subject').value = project.title
     $('material').value = project.material
     $('size').value = project.size
+    if (![1, 3, 5, 10].includes(project.rounds) && !$('count').querySelector('option[value="' + project.rounds + '"]')) {
+      $('count').add(new Option(project.rounds, project.rounds))
+    }
     $('count').value = project.rounds
     $('tools').value = project.tools ? '1' : '0'
     lengthLabel()

@@ -39,7 +39,7 @@
 </section>
 <section><h2><em>02</em>推演设置</h2>
 <div class="row"><label id="sizeLabel">角色数量<select id="size"><option>3</option><option>4</option><option>5</option><option>6</option><option>8</option></select></label>
-<label>互动轮数<select id="count"><option>1</option><option selected>3</option><option>5</option></select></label></div>
+<label>互动轮数<select id="count"><option>1</option><option selected>3</option><option>5</option><option id="tenRounds">10</option></select></label></div>
 <label id="toolsLabel">报告补充调查<select id="tools"><option value="0">标准 · 按提纲检索</option><option value="1">深入 · 最多追加 2 次模型请求</option></select></label>
 <p class="hint" id="cost"></p>
 <button id="launch">开始多角色推演　→</button>
@@ -97,6 +97,13 @@
 <section id="chat" hidden><div id="talks"></div><label>提问对象<select id="person"></select></label>
 <textarea rows="3" id="query" maxlength="500" placeholder="写下你的问题"></textarea><button id="interview">发送提问</button></section>
 <details><summary>资料与模型</summary><pre id="source"></pre></details>
+<section><details><summary>从已完成轮次创建分支</summary>
+<p class="hint">保留截止轮次的角色、记忆、行动和事件。选择最后一轮且不增加轮数，可单独重写报告。原项目保持不变。</p>
+<label>分支名称<input id="forkName" maxlength="60"></label>
+<div class="row"><label>保留到<select id="forkAt"></select></label><label>总轮数<select id="forkTotal"></select></label></div>
+<label>报告补查<select id="forkTools"><option value="0">标准</option><option value="1">深入</option></select></label>
+<button id="fork" class="secondary">创建本机分支 · 不调用模型</button></details>
+<button id="configExport" class="secondary">导出推演配置 JSON</button></section>
 <button id="again" class="secondary">用这份资料新建推演</button>
 <button id="remove" class="secondary danger">删除项目</button></div>
 <p role="status" id="notice" hidden></p>

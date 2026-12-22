@@ -35,6 +35,12 @@ final class Documents {
         launch(intent, READ, null);
     }
 
+    @JavascriptInterface public void saveConfig(String data) {
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json")
+                .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, "MiroFish-config.json");
+        launch(intent, WRITE, data);
+    }
+
     @JavascriptInterface public void save(String data) {
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/plain")
                 .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, "MiroFish.md");
@@ -93,7 +99,7 @@ final class Documents {
                     try (OutputStream output = owner.getContentResolver().openOutputStream(data.getData(), "wt")) {
                         output.write(report.getBytes(StandardCharsets.UTF_8));
                     }
-                    notifyPage("", "报告已导出");
+                    notifyPage("", "文件已导出");
                 } else {
                     android.content.ClipData files = data.getClipData();
                     int count = files == null ? 1 : files.getItemCount();

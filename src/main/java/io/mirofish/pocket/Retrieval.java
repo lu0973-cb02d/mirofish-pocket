@@ -31,7 +31,8 @@ final class Retrieval {
         int n = records.length();
         for (int i = 0; i < n; i++) {
             JSONObject row = records.getJSONObject(i);
-            Map<String, Integer> doc = terms(row.optString("角色") + " " + row.optString("论坛") + " " + row.optString("动态"));
+            Map<String, Integer> doc = terms(row.optString("角色") + " " + row.optString("论坛") + " " + row.optString("动态")
+                    + " " + row.optString("备忘"));
             docs.add(doc);
             for (String term : doc.keySet()) df.merge(term, 1, Integer::sum);
         }

@@ -91,6 +91,33 @@ final class Studio extends SQLiteOpenHelper {
                 project = new JSONObject(c.getString(0));
             }
             if (action.equals("open")) return project.put("id", id);
+            if (action.equals("profile")) {
+                if (project.getJSONArray("events").length() != 0) throw new IOException("推演开始后请从初始关系创建分支");
+                int actor = input.getInt("actor");
+                if (actor < 0 || actor >= project.getInt("size")) throw new IOException("请选择角色");
+                JSONObject profile = project.getJSONArray("actors").getJSONObject(actor);
+                profile.put("goal", text(input, "goal", 120)).put("kind", text(input, "kind", 12))
+                        .put("edited", true);
+                return save(db, project, id);
+            }
+            if (action.equals("fork")) {
+                int round = input.getInt("round"), rounds = input.getInt("rounds");
+                int count = project.getInt("size");
+                if (round < 0 || round > project.getJSONArray("events").length() / count
+                        || rounds < Math.max(1, round) || rounds > 10) throw new IOException("分支轮数无效");
+                for (String field : new String[]{"events", "news", "graph"}) {
+                    JSONArray source = project.getJSONArray(field), kept = new JSONArray();
+                    for (int i = 0; i < source.length(); i++) {
+                        JSONObject item = source.getJSONObject(i);
+                        if (item.getInt("round") <= round) kept.put(item);
+                    }
+                    project.put(field, kept);
+                }
+                for (String field : new String[]{"plan", "sections", "report", "trace"}) project.remove(field);
+                project.put("interviews", new JSONArray()).put("rounds", rounds).put("tools", input.getBoolean("tools"))
+                        .put("parent", id).put("forkRound", round).put("title", text(input, "title", 60));
+                return save(db, project, 0);
+            }
         }
         if (!project.getString("url").equals(input.getString("url"))
                 || !project.getString("model").equals(input.getString("model")))
@@ -109,6 +136,11 @@ final class Studio extends SQLiteOpenHelper {
         }
         else throw new IOException("未知操作");
 
+        return save(db, project, id);
+    }
+
+    private static JSONObject save(SQLiteDatabase db, JSONObject project, long id) throws Exception {
+        String[] where = {Long.toString(id)};
         ContentValues row = new ContentValues();
         row.put("title", project.getString("title"));
         row.put("data", project.toString());
@@ -153,7 +185,7 @@ final class Studio extends SQLiteOpenHelper {
         if (!p.has("actors")) {
             JSONObject graph = parse(ask(p, key, "分析资料中的实体与关系，区分个人、群体与机构。抽取恰好" + size + "个不同角色，给每个角色一个主要关系。"
                     + "只输出 JSON，格式为 {\"actors\":[{\"name\":\"名称，最多20字\",\"goal\":\"目标及背景，最多120字\",\"kind\":\"实体类型\",\"source\":\"逐字摘录原文证据，假设留空\","
-                    + "\"target\":\"另一角色的完整名称\",\"relation\":\"关系，最多40字\"}]}。每个 target 都须出现在 name 列表。另在顶层提供 facts 数组，抽取最多8条原文关系，元素含 from、relation、to、quote 四个字符串。quote 是逐字引文，须同时包含 from 和 to，可包括地点、事件和机构。",
+                    + "\"target\":\"另一角色的完整名称\",\"relation\":\"关系，最多40字\"}]}。每个 target 都须出现在 name 列表。另在顶层提供 facts 数组，抽取最多8条原文关系，元素含 from、fromKind、relation、to、toKind、quote 六个字符串，fromKind 和 toKind 为实体类型。quote 是逐字引文，须同时包含 from 和 to，可包括地点、事件和机构。",
                     new JSONObject()));
             JSONArray raw = graph.getJSONArray("actors"), actors = new JSONArray();
             HashSet<String> names = new HashSet<>();
@@ -193,7 +225,7 @@ final class Studio extends SQLiteOpenHelper {
         int index = events.length() % size, round = events.length() / size + 1;
         Social social = new Social(p, index);
         JSONObject ctx = social.context(p).put("轮次", round);
-        JSONObject result = parse(ask(p, key, "仅扮演指定角色，针对关系对象和上一轮公开行动作出决策。在短消息平台发动态，在论坛回复或发帖。动态 type 可取 post、pass、like、repost、quote、follow、mute。前两项 ref 为0，其余填写可见的他人记录编号。首轮只能 post 或 pass。vote 为对论坛回复目标的投票 -1、0、1，无目标为0。"
+        JSONObject result = parse(ask(p, key, "仅扮演指定角色，针对关系对象和上一轮公开行动作出决策。在短消息平台发动态，在论坛回复或发帖。动态 type 可取 post、pass、like、repost、quote、follow、mute、unfollow、unmute。前两项 ref 为0，取消关注或解除静音必须使用我的关系中对应状态的 ref，其他操作填写可见的他人记录编号。结合个人记忆调整行为，不公开私人备忘。首轮只能 post 或 pass。vote 为对论坛回复目标的投票 -1、0、1，无目标为0。"
                 + "只输出 JSON，格式为 {\"action\":\"动态内容或操作说明，最多300字\",\"forum\":\"论坛观点，最多300字\",\"type\":\"post\",\"ref\":0,\"vote\":0,\"reply\":0,\"memory\":\"留给自己的备忘，最多160字\"}。reply 填要回复的上一轮或更早的记录编号，无则填 0。", ctx));
         int reply = result.optInt("reply", 0);
         if (reply < 0 || reply > (round - 1) * size) throw new JSONException("reply");
@@ -213,7 +245,7 @@ final class Studio extends SQLiteOpenHelper {
             JSONObject item = history.getJSONObject(i);
             if (item.getInt("actor") == actor) own.put(item);
         }
-        JSONObject evidence = new Social(p, actor).context(p);
+        JSONObject evidence = new Social(p, actor).context(p, question);
         if (actor == -1) {
             JSONArray matches = Knowledge.lookup(p, question);
             if (matches.length() == 0) matches = Knowledge.lookup(p, "");
@@ -222,6 +254,11 @@ final class Studio extends SQLiteOpenHelper {
         }
         String answer = ask(p, key, actor == -1 ? "作为报告分析师回答问题，引用公开记录的编号，并说明不确定性。" : "以指定角色第一人称回答采访问题，结合自己的行动和记忆。用纯文本，不超过500字。",
                 evidence.put("采访记录", own).put("问题", question));
-        history.put(new JSONObject().put("actor", actor).put("question", question).put("answer", answer));
+        JSONArray recalled = new JSONArray();
+        if (actor >= 0) {
+            JSONArray notes = evidence.getJSONArray("个人记忆");
+            for (int i = 0; i < notes.length(); i++) recalled.put(notes.getJSONObject(i).getInt("编号"));
+        }
+        history.put(new JSONObject().put("recalled", recalled).put("actor", actor).put("question", question).put("answer", answer));
     }
 }
