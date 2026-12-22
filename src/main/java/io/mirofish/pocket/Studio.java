@@ -16,7 +16,12 @@ import org.json.JSONObject;
 /** One durable transition per model response. No listening socket or external database. */
 final class Studio extends SQLiteOpenHelper {
     private final WebView page;
-    private final AtomicBoolean busy = new AtomicBoolean();
+    static final AtomicBoolean busy = new AtomicBoolean();
+
+    Studio(android.content.Context context) {
+        super(context.getApplicationContext(), "studio.db", null, 1);
+        page = null;
+    }
 
     Studio(WebView page) {
         super(page.getContext().getApplicationContext(), "studio.db", null, 1);
@@ -53,7 +58,7 @@ final class Studio extends SQLiteOpenHelper {
         return true;
     }
 
-    private JSONObject execute(JSONObject input, String key) throws Exception {
+    JSONObject execute(JSONObject input, String key) throws Exception {
         String action = input.getString("action");
         SQLiteDatabase db = getWritableDatabase();
         long id = input.optLong("id", 0);
@@ -76,7 +81,7 @@ final class Studio extends SQLiteOpenHelper {
             if (count < 3 || count > 8 || rounds < 1 || rounds > 10) throw new IOException("请检查人数和轮数");
             project = new JSONObject().put("title", text(input, "title", 60))
                     .put("material", text(input, "material", 10000)).put("size", count)
-                    .put("rounds", rounds).put("model", text(input, "model", 200))
+                    .put("tools", input.optBoolean("tools")).put("rounds", rounds).put("model", text(input, "model", 200))
                     .put("url", text(input, "url", 1000)).put("events", new JSONArray())
                     .put("news", new JSONArray()).put("interviews", new JSONArray());
             id = 0;
@@ -208,7 +213,8 @@ final class Studio extends SQLiteOpenHelper {
         if (actor == -1) {
             JSONArray matches = Knowledge.lookup(p, question);
             if (matches.length() == 0) matches = Knowledge.lookup(p, "");
-            evidence.put("报告", p.getString("report")).put("图谱证据", matches);
+            evidence.put("报告", p.getString("report")).put("图谱证据", matches)
+                    .put("相似记录", Retrieval.rank(evidence.getJSONArray("公开记录"), question));
         }
         String answer = ask(p, key, actor == -1 ? "作为报告分析师回答问题，引用公开记录的编号，并说明不确定性。" : "以指定角色第一人称回答采访问题，结合自己的行动和记忆。用纯文本，不超过500字。",
                 evidence.put("采访记录", own).put("问题", question));

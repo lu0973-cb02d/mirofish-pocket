@@ -40,6 +40,7 @@
 <section><h2><em>02</em>推演设置</h2>
 <div class="row"><label id="sizeLabel">角色数量<select id="size"><option>3</option><option>4</option><option>5</option><option>6</option><option>8</option></select></label>
 <label>互动轮数<select id="count"><option>1</option><option selected>3</option><option>5</option></select></label></div>
+<label id="toolsLabel">报告补充调查<select id="tools"><option value="0">标准 · 按提纲检索</option><option value="1">深入 · 最多追加 2 次模型请求</option></select></label>
 <p class="hint" id="cost"></p>
 <button id="launch">开始多角色推演　→</button>
 <button id="start" hidden>开始快速推演　→</button>
@@ -81,6 +82,7 @@
 <label>模型名称<input id="model" autocomplete="off" placeholder="模型 ID"></label>
 <label>API Key<input id="key" type="password" autocomplete="off" placeholder="密钥仅本次使用"></label>
 <p class="hint">使用兼容 Chat Completions 的接口。多角色推演需要模型按要求返回 JSON。资料会发给所选模型服务，可能产生费用。</p>
+<button class="secondary" id="notifications" hidden>管理后台推演通知</button>
 <button id="apply">应用设置</button><button class="secondary" id="disconnect">清除连接</button></section></div>
 <div id="workspace" hidden>
 <button class="link" id="back">‹ 本机项目</button><h1 id="projectName"></h1><small id="metadata"></small>

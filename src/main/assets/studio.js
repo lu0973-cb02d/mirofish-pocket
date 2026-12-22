@@ -7,7 +7,7 @@
   const tabs = ['home', 'projects', 'settings', 'workspace']
   const modes = ['deep', 'quick', 'local']
   const views = ['graph', 'feed', 'analysis', 'chat']
-  let project, pending, running, paused, timer
+  let project, pending, running, timer
   let mode = 'deep', tab = 'home', lastTab = 'home', view = 'graph'
   function add(parent, tag, content) {
     const node = document.createElement(tag)
@@ -81,6 +81,7 @@
     modes.forEach(m => $(m).classList.toggle('active', m === mode))
     hidden('scenario', mode === 'local')
     hidden('lab', mode !== 'local')
+    hidden('toolsLabel', mode !== 'deep')
     hidden('sizeLabel', mode !== 'deep')
     hidden('launch', mode !== 'deep')
     hidden('start', mode !== 'quick')
@@ -89,11 +90,11 @@
   }
   function updateCost() {
     const deep = mode === 'deep'
-    const calls = (deep ? 5 : 2) + Number(value('count')) * (deep ? Number(value('size')) : 1)
-    setText('cost', '预计 ' + calls + ' 次模型调用 · ' + (deep ? '逐角色决策，自动存档' : '共享对话，关闭后不保存'))
+    const calls = (deep ? 5 + 2 * Number(value('tools')) : 2) + Number(value('count')) * (deep ? Number(value('size')) : 1)
+    setText('cost', '最多 ' + calls + ' 次模型调用 · ' + (deep ? '逐角色决策，自动存档' : '共享对话，关闭后不保存'))
   }
   modes.forEach(m => { $(m).onclick = () => switchMode(m) })
-  $('size').onchange = $('count').onchange = updateCost
+  $('tools').onchange = $('size').onchange = $('count').onchange = updateCost
   function lengthLabel() {
     setText('length', $('material').value.length + ' / 10000')
     setText('example', value('material') === $('material').defaultValue ? '清空示例' : '恢复示例')
@@ -270,6 +271,9 @@
       const label = p.sections[i] ? '命中 ' + p.sections[i].hits + ' 条' : '待撰写'
       add($('outline'), 'p', item.title + ' · 检索「' + item.query + '」' + label).className = 'hint'
     })
+    for (const tool of p.trace || []) {
+      add($('outline'), 'p', '第 ' + tool.section + ' 节 · ' + tool.tool + '「' + tool.query + '」 · 返回 ' + tool.count + ' 条').className = 'hint'
+    }
     hidden('export', !p.report)
     graph(p)
     timeline()
@@ -296,7 +300,45 @@
       if (control.id !== 'pause' && !control.dataset.view && control.id !== 'search') control.disabled = on
     })
   }
-  $('pause').onclick = () => { paused = true; setText('stage', '当前请求结束后暂停') }
+  const task = window.PocketTask
+  if (task) {
+    hidden('notifications', false)
+    $('notifications').onclick = () => task.notifications()
+  }
+  $('pause').onclick = () => { task.pause(); setText('stage', '当前请求结束后暂停') }
+  async function monitor() {
+    let seen = -1
+    for (;;) {
+      const revision = task.revision()
+      if (seen !== revision) {
+        seen = revision
+        const state = JSON.parse(task.snapshot())
+        if (state.project) {
+          const changed = !project || project.id !== state.project.id || tab !== 'workspace'
+          project = state.project
+          $('news').value = ''
+          if (changed) openProject()
+          else render()
+          const n = project.events.length
+          if (n === project.size * project.rounds) {
+            showView('analysis')
+            setText('stage', project.plan ? '正在撰写报告…' : '正在规划报告…')
+          } else setText('stage', '第 ' + (Math.floor(n / project.size) + 1) + ' 轮 · ' + person(project, n % project.size) + ' 决策中')
+        }
+        if (state.done) {
+          task.clear()
+          if (state.error) throw Error(state.error)
+          return
+        }
+      }
+      await new Promise(resolve => setTimeout(resolve, 300))
+    }
+  }
+  function unlock() {
+    lock(false)
+    setText('launch', '开始多角色推演　→')
+    if (tab === 'workspace') render()
+  }
   async function execute(action) {
     if (running) return
     const fresh = action === 'create', chat = action === 'interview'
@@ -308,7 +350,9 @@
     const rounds = fresh ? +value('count') : project.rounds
     const selected = +value('person')
     const targets = chat && selected === -2 ? project.actors.map((a, i) => i) : [selected]
-    const calls = chat ? targets.length : size * rounds + (fresh ? 5 : 4 - project.events.length - researchSteps(project))
+    const tools = fresh ? value('tools') === '1' : project.tools
+    const extra = tools ? 2 - (fresh ? 0 : (project.trace || []).length) : 0
+    const calls = chat ? targets.length : extra + size * rounds + (fresh ? 5 : 4 - project.events.length - researchSteps(project))
     if (chat && project.interviews.length + calls > 20) return notice('每个项目最多保存 20 次采访')
     if (!fresh && (project.url !== settings.url || project.model !== settings.model)) {
       return notice('请切回 ' + project.model + ' · ' + project.url)
@@ -317,14 +361,8 @@
       ' 次，可能产生费用。资料与结果会保存在本机，密钥不保存。继续？')) return
     notice('')
     lock(true)
-    paused = false
     const key = value('key')
     try {
-      if (fresh) {
-        setText('launch', '正在提取角色关系…')
-        project = await native('create', Object.assign({ title: value('subject'), material: value('material'), size, rounds }, settings), key)
-        openProject()
-      }
       if (chat) {
         for (const actor of targets) {
           setText('stage', '提问中 · ' + person(project, actor))
@@ -333,27 +371,15 @@
         }
         $('query').value = ''
       } else {
-        let injection = $('news').hidden ? '' : value('news')
-        while (!project.report && !paused) {
-          const n = project.events.length
-          if (n === size * rounds && !project.plan) showView('analysis')
-          const task = project.plan ? '撰写报告 · 第 ' + (project.sections.length + 1) + ' 节' : '正在规划报告…'
-          setText('stage', n === size * rounds ? task :
-            '第 ' + (Math.floor(n / size) + 1) + ' 轮 · ' + person(project, n % size) + ' 决策中')
-          const args = Object.assign({ id: project.id }, settings)
-          if (injection) args.injection = injection
-          project = await native('step', args, key)
-          injection = $('news').value = ''
-          render()
-        }
-        if (project.report) showView('analysis')
+        const args = fresh ? { title: value('subject'), material: value('material'), size, rounds, tools } : { id: project.id }
+        if (!fresh && !$('news').hidden && value('news')) args.injection = value('news')
+        if (fresh) setText('launch', '正在提取角色关系…')
+        else render()
+        if (!task || !task.start(JSON.stringify(Object.assign({ action }, args, settings)), key)) throw Error('无法启动，请在应用内重试')
+        await monitor()
       }
     } catch (e) { notice(e.message) }
-    finally {
-      lock(false)
-      setText('launch', '开始多角色推演　→')
-      if (tab === 'workspace') render()
-    }
+    finally { unlock() }
   }
   $('launch').onclick = () => execute('create')
   $('resume').onclick = () => execute('step')
@@ -392,4 +418,8 @@
   }
   lengthLabel()
   switchMode('deep')
+  if (task && task.snapshot() !== '{}') {
+    lock(true)
+    monitor().catch(e => notice(e.message)).then(unlock)
+  }
 })()

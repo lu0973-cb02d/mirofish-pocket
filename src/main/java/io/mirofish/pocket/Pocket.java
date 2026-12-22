@@ -61,6 +61,7 @@ public class Pocket extends Activity {
         page.getSettings().setAllowFileAccess(false);
         page.addJavascriptInterface(new ModelClient(page), "PocketModel");
         page.addJavascriptInterface(new Studio(page), "PocketStudio");
+        page.addJavascriptInterface(new SimulationService.Control(this), "PocketTask");
         documents = new Documents(this, page);
         page.addJavascriptInterface(documents, "PocketFiles");
         page.setWebChromeClient(new WebChromeClient());

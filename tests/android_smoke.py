@@ -7,6 +7,7 @@ import ssl
 import subprocess
 import tempfile
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -25,6 +26,8 @@ class Model(BaseHTTPRequestHandler):
         if self.headers.get("Authorization") != "Bearer temporary":
             return self.send_error(401)
         index = len(self.server.calls)
+        if index in (8, 13):
+            time.sleep(1.5)
         if index == 6:
             return self.send_error(429)
         if index == 7 and messages[-2]["content"] != "reply5":
@@ -69,13 +72,24 @@ class Model(BaseHTTPRequestHandler):
                 reply = json.dumps(
                     {"sections": [{"title": name, "query": name} for name in names]}
                 )
-            elif index in (20, 21, 22):
+            elif 20 <= index <= 24:
                 assert context["命中数量"] == 3
                 assert any(e["origin"] == "模拟行动" for e in context["图谱证据"])
                 assert len(context["全局统计"]) == 3
                 assert "private" not in messages[1]["content"]
-                reply = f"native-report-{index}"
-            elif index == 23:
+                assert context["相似记录"]
+                assert context["相似记录"][0]["角色"] == context["当前章节"]["query"]
+                if index == 20:
+                    reply = json.dumps({"tool": "记录", "query": "居民"})
+                elif index == 21:
+                    assert context["补查结果"][0]["results"][0]["角色"] == "居民"
+                    reply = json.dumps({"tool": "图谱", "query": "乘客"})
+                else:
+                    if index == 22:
+                        assert context["补查结果"][1]["results"]
+                    assert "如需补查" not in messages[0]["content"]
+                    reply = f"native-report-{index}"
+            elif index == 25:
                 assert context["指定角色"]["name"] == names[1]
                 assert context["个人记忆"] == ["private1"] * 3
                 reply = "actor-answer"
@@ -171,7 +185,7 @@ def run_test(folder):
             print(result, server.calls)
             if (
                 "Pocket smoke passed" not in result
-                or server.calls != [2, 4, 6, 8, 10, 2, 12] + [2] * 16
+                or server.calls != [2, 4, 6, 8, 10, 2, 12] + [2] * 18
             ):
                 raise RuntimeError("Android regression checks failed")
         finally:

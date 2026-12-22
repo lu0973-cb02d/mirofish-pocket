@@ -149,7 +149,9 @@ public final class PocketSmoke extends Instrumentation {
                     + " && document.getElementById('stream').textContent.includes('reply5')");
             await("document.getElementById('question').value='why?', document.getElementById('send').click(), true");
             await("document.getElementById('stream').textContent.includes('reply7')");
-            await("el('deep').click(), el('launch').click(), true");
+            await("el('deep').click(), el('tools').value='1', el('launch').click(), PocketTask.pause(), true");
+            await("!el('workspace').hidden && !el('resume').disabled && !el('continuation').hidden");
+            await("el('resume').click(), true");
             await("el('notice').textContent.includes('429') && !el('resume').disabled && !el('continuation').hidden");
             await("el('back').click(), true");
             await("el('library').querySelector('button') !== null");
@@ -158,7 +160,18 @@ public final class PocketSmoke extends Instrumentation {
             await("el('graph').textContent.includes('前 3 个不同角色') && el('graph').textContent.includes('暂无明确')");
             await("el('facts').textContent.includes('社区拟试行夜间公交') && !el('facts').textContent.includes('河道')");
             await("el('news').value='增加班次', el('resume').click(), true");
-            await("el('result').textContent.includes('native-report-22') && !el('interview').disabled");
+            if (!SimulationService.running()) throw new AssertionError("Service did not start");
+            if (!activity.moveTaskToBack(true)) throw new AssertionError("Could not background task");
+            for (int i = 0; i < 120 && SimulationService.running(); i++) Thread.sleep(250);
+            if (SimulationService.running() || activity.hasWindowFocus())
+                throw new AssertionError("Background execution");
+            try (android.os.ParcelFileDescriptor fd = getUiAutomation().executeShellCommand(
+                    "am start -W -f 0x30000000 -n io.mirofish.pocket/.Pocket");
+                 java.io.InputStream stream = new android.os.ParcelFileDescriptor.AutoCloseInputStream(fd)) {
+                while (stream.read() != -1) { /* wait for foreground */ }
+            }
+            await("el('outline').textContent.includes('记录「居民」') && el('outline').textContent.includes('图谱「乘客」')");
+            await("el('result').textContent.includes('native-report-24') && !el('interview').disabled");
             await("el('events').children.length===9 && el('source').textContent.includes('增加班次')");
             await("el('person').value='1', el('query').value='why?', el('interview').click(), true");
             await("el('talks').textContent.includes('actor-answer') && !el('remove').disabled");

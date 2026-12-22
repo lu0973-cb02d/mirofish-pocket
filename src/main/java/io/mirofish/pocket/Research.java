@@ -45,7 +45,8 @@ final class Research {
         for (int i = 0; i < events.length(); i++) {
             if (include[i] || hits.isEmpty()) selected.put(events.getJSONObject(i));
         }
-        return source.put("图谱证据", Knowledge.lookup(project, query))
+        return source.put("相似记录", Retrieval.rank(events, query))
+                .put("图谱证据", Knowledge.lookup(project, query))
                 .put("公开记录", selected).put("命中数量", hits.size())
                 .put("全局统计", stats).put("当前章节", section);
     }
@@ -74,8 +75,31 @@ final class Research {
         JSONArray plan = project.getJSONArray("plan"), sections = project.getJSONArray("sections");
         JSONObject current = plan.getJSONObject(sections.length());
         JSONObject evidence = collect(project, current).put("报告提纲", plan);
-        String text = Studio.ask(project, key, "只撰写当前章节正文，引用公开记录编号和轮次，解释统计含义。"
-                + "检索无匹配时提供全量记录。说明证据缺口，不编造事实。使用中文纯文本。", evidence);
+        JSONArray trace = project.optJSONArray("trace");
+        if (trace == null) trace = new JSONArray();
+        int number = sections.length() + 1;
+        JSONArray observations = new JSONArray();
+        for (int i = 0; i < trace.length(); i++) {
+            JSONObject item = trace.getJSONObject(i);
+            if (item.getInt("section") == number) observations.put(item);
+        }
+        evidence.put("补查结果", observations);
+        boolean more = project.optBoolean("tools") && trace.length() < 2;
+        String options = more ? "如需补查，可只输出一个JSON对象，tool为记录或图谱，query为短关键词，"
+                + "例如 {\"tool\":\"记录\",\"query\":\"关键词\"}。已有证据足够时直接写正文。" : "";
+        String text = Studio.ask(project, key, "撰写当前章节正文，引用公开记录编号和轮次，解释统计含义。"
+                + "说明证据缺口，不编造事实。正文使用中文纯文本。" + options, evidence);
+        if (project.optBoolean("tools") && (text.trim().startsWith("{") || text.trim().startsWith("```json"))) {
+            JSONObject call = Studio.parse(text);
+            String tool = Studio.text(call, "tool", 8), query = Studio.text(call, "query", 32);
+            if (!more || !(tool.equals("记录") || tool.equals("图谱"))) throw new JSONException("tool");
+            JSONArray result = tool.equals("图谱") ? Knowledge.lookup(project, query)
+                    : Retrieval.rank(new Social(project, -1).context(project).getJSONArray("公开记录"), query);
+            trace.put(new JSONObject().put("section", number).put("tool", tool).put("query", query)
+                    .put("count", result.length()).put("results", result));
+            project.put("trace", trace);
+            return;
+        }
         sections.put(new JSONObject().put("title", current.getString("title")).put("text", text)
                 .put("query", current.getString("query")).put("hits", evidence.getInt("命中数量")));
         if (sections.length() == plan.length()) {
