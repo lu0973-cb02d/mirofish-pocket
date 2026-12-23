@@ -89,7 +89,8 @@ public final class SimulationService extends Service {
                 context.startForegroundService(new Intent(context, SimulationService.class));
             } catch (RuntimeException e) {
                 // Reported through the snapshot, because a plain false cannot say why.
-                end(context, job, refusal(e));
+                unfinished(context).edit().clear().apply();
+                end(job, refusal(e));
             }
             return true;
         }
@@ -172,7 +173,8 @@ public final class SimulationService extends Service {
 
     private static void pause(Context context, Job job) {
         job.runner.pause = true;
-        unfinished(context).edit().clear().apply();
+        // Written at once: a paused job must not go on by itself, whatever happens to the process now.
+        unfinished(context).edit().clear().commit();
     }
 
     private static boolean spent(RuntimeException e) { return String.valueOf(e.getMessage()).contains("Time limit"); }
@@ -351,12 +353,13 @@ public final class SimulationService extends Service {
     }
 
     private void finish(Job job, String error) {
+        // Written before the service stops, because the process may end at any moment after that.
+        unfinished(this).edit().clear().commit();
         remove(job);
-        end(this, job, error);
+        end(job, error);
     }
 
-    private static void end(Context context, Job job, String error) {
-        unfinished(context).edit().clear().apply();
+    private static void end(Job job, String error) {
         job.key = null;
         job.input = null;
         job.error = error == null ? "" : error;
