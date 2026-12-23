@@ -533,9 +533,18 @@ def end_and_wait(fixture, port):
         with fixture.lock:
             return fixture.seen["自动续跑", step, name, turn] >= times
 
+    def rooted():
+        # The device drops the connection while it switches, now and then before it has answered.
+        try:
+            if adb("shell", "id", "-u", timeout=20) == "0":
+                return True
+            adb("root", timeout=20)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            pass
+        return False
+
     # Only root can start the service from outside, like the button in the notification does from within.
-    adb("root")
-    adb("wait-for-device")
+    until("root access", rooted, 60)
     adb("reverse", port, port)
     adb("shell", "am", "start-foreground-service", "-a", "resume", "-n", f"{PACKAGE}/.SimulationService")
     until("the second attempt", lambda: all(asked("both", n, 2, 2) for n in NAMES), 60)
@@ -634,7 +643,7 @@ def run_test(folder):
             raise
         finally:
             server.shutdown()
-            adb("reverse", "--remove", port)
+            subprocess.run(["adb", "reverse", "--remove", port], timeout=20)
 
 
 def self_test():
