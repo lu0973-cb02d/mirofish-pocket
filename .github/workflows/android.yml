@@ -49,6 +49,7 @@ jobs:
             ~/.gradle/wrapper
             ~/.m2/repository/org/robolectric
           key: libraries-${{ hashFiles('build.gradle', 'settings.gradle', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: libraries-
       - run: npm test
       - run: bash gradlew testDebugUnitTest assembleDebug assembleDebugAndroidTest lintDebug
       - name: Package a test build
