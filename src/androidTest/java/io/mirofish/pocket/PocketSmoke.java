@@ -77,7 +77,8 @@ public class PocketSmoke extends Instrumentation {
     }
 
     private void ready() throws Exception {
-        await("typeof window.PocketModel === 'object' && typeof window.pocketSettings === 'object'");
+        // The buttons do nothing before the last script has run.
+        await("typeof window.PocketModel === 'object' && document.readyState === 'complete'");
         await("window.asked = [], window.confirm = text => { asked.push(text); return true },"
                 + "window.type = (id, value) => { el(id).value = value;"
                 + "for (const name of ['input', 'change']) el(id).dispatchEvent(new Event(name, {bubbles: true})) }, true");
