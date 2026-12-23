@@ -816,10 +816,11 @@
       notice('分支已保存，点击继续推演后才会调用模型')
     })
   }
+  // MiroFish Studio reads this file, so a field that is renamed here has to be renamed there too.
   $('configExport').onclick = () => {
-    const { title, model, actors, size, rounds, news, tools, split, scheduledMode, minutes, forumMinutes, startHour, seed, topics, direction, scheduled, ontology, budget } = project
-    if (confirm('将导出项目名称、模型名称、角色档案和新增事件，可能含有资料摘录。继续？')) {
-      window.PocketFiles.saveConfig(JSON.stringify({ title, model, actors, size, rounds, news, tools, split, scheduledMode, minutes, forumMinutes, startHour, seed, topics, direction, scheduled, ontology, budget }, null, 2))
+    const { title, material, model, actors, size, rounds, news, tools, split, scheduledMode, minutes, forumMinutes, startHour, seed, topics, direction, scheduled, ontology, budget } = project
+    if (confirm('将导出项目名称、资料全文、模型名称、角色档案和事件，不含密钥。继续？')) {
+      window.PocketFiles.saveAs(title + '.json', 'application/json', JSON.stringify({ title, material, model, actors, size, rounds, news, tools, split, scheduledMode, minutes, forumMinutes, startHour, seed, topics, direction, scheduled, ontology, budget }, null, 2))
     }
   }
   $('again').onclick = () => {

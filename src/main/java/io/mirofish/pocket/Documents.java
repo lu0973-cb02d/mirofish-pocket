@@ -52,18 +52,6 @@ final class Documents {
         launch(intent, READ, null);
     }
 
-    @JavascriptInterface public void saveConfig(String data) {
-        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json")
-                .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, "MiroFish-config.json");
-        launch(intent, WRITE, data);
-    }
-
-    @JavascriptInterface public void save(String data) {
-        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/plain")
-                .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, "MiroFish.md");
-        launch(intent, WRITE, data);
-    }
-
     private static final int CLIP_LIMIT = 200000;
 
     @JavascriptInterface public void copy(String text) {

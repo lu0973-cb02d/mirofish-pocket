@@ -321,9 +321,10 @@ public class PocketSmoke extends Instrumentation {
         await("el('historyAt').value='2', el('historyAt').onchange(), el('connections').textContent.includes('乘客 → 静音 → 居民')"
                 + " && el('connections').textContent.includes('居民 → 关注 → 运营方')");
         // The system file picker would leave the app, so only what is handed to it is checked.
-        await("window.PocketFiles = {saveAs: (name, mime, text) => { window.markdown = text },"
-                + "saveConfig: text => { window.config = text }}, el('export').click(), el('configExport').click(), true");
+        await("window.PocketFiles = {saveAs: (name, mime, text) => { window[mime === 'application/json' ? 'config' : 'markdown'] = text }},"
+                + "el('export').click(), el('configExport').click(), true");
         await("markdown.includes('## 行动记录') && markdown.includes('增加班次') && JSON.parse(config).actors.length===3"
+                + " && el('source').textContent.includes(JSON.parse(config).material)"
                 + " && !(markdown + config).includes('" + options.getString("key") + "') && !config.includes('127.0.0.1')");
         await("el('forkAt').value='1', el('forkTotal').value='5', el('fork').click(), true");
         await("el('events').children.length===3 && !el('resume').disabled && !el('continuation').hidden"
