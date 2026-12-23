@@ -2,9 +2,9 @@
 
 **在 Android 本机管理资料、角色关系、推演进度和报告。**
 
-代码为 0.4.1，安装包还没有发布，需要自行构建。下方的正式版 0.2.1 只含快速推演和规则实验。
+需要 Android 8.0 或以上版本。装过 0.2.x 的要先卸载旧版再安装：0.4.1 起换了签名，不能直接覆盖。旧版只存了上一次离线演示填的内容，卸载不会丢别的东西。
 
-[下载 Android v0.2.1](https://github.com/lu0973-cb02d/mirofish-pocket/releases/download/v0.2.1/MiroFishPocket-0.2.1.apk) · [发行说明和校验值](https://github.com/lu0973-cb02d/mirofish-pocket/releases/tag/v0.2.1) · [构建状态](https://github.com/lu0973-cb02d/mirofish-pocket/actions/workflows/android.yml) · [反馈问题](https://github.com/lu0973-cb02d/mirofish-pocket/issues)
+[下载 Android v0.4.1](https://github.com/lu0973-cb02d/mirofish-pocket/releases/download/v0.4.1/MiroFishPocket-0.4.1.apk) · [发行说明和校验值](https://github.com/lu0973-cb02d/mirofish-pocket/releases/tag/v0.4.1) · [构建状态](https://github.com/lu0973-cb02d/mirofish-pocket/actions/workflows/android.yml) · [反馈问题](https://github.com/lu0973-cb02d/mirofish-pocket/issues)
 
 手机直接连接你选择的模型服务，无需自建 MiroFish 服务器、安装 Python 或配置 Zep。模型推演需要联网和自己的 API Key，服务商可能收费。
 
@@ -50,10 +50,10 @@
 
 ## 校验与构建
 
-包名为 `io.mirofish.pocket`。正式版签名证书的 SHA-256 指纹如下，文件校验值另见每次发行的 SHA256SUMS.txt。
+包名为 `io.mirofish.pocket`。0.4.1 起正式版签名证书的 SHA-256 指纹如下，文件校验值另见每次发行的 SHA256SUMS.txt。
 
 ```text
-b7e252626f8b96a05690a46db63b91e1e4c398bcac6589137978c76e8e8034dd
+57aa4b2e43e26872d89c42f6c7964dd257de1e9b6a543e9038c2f867ed2baf00
 ```
 
 开发环境使用 JDK 17、Node.js 22 和 Android SDK 36。设置 ANDROID_HOME 后运行以下命令。
@@ -65,4 +65,8 @@ npm test
 ./gradlew testDebugUnitTest assembleDebug lintDebug
 ```
 
-单元测试使用模拟调用，不消耗 API 额度。调试包位于 `build/outputs/apk/debug/`。运行 `./gradlew assembleRelease` 生成未签名发行包，自行分发时请使用自己的签名。项目使用 [MIT 许可证](LICENSE)，Gradle Wrapper 保留其原有许可声明。
+单元测试使用模拟调用，不消耗 API 额度。调试包位于 `build/outputs/apk/debug/`。运行 `./gradlew assembleRelease` 生成未签名发行包，自行分发时请使用自己的签名。
+
+正式版由 GitHub 打包、签名和发布：在 `build.gradle` 里加大 `versionCode` 和 `versionName`，写好 `release-notes/v<版本>.md`，把 `release-notes/current.json` 里的版本号改成一样的，推到主分支。模拟器检查通过后就会自动发布。
+
+项目使用 [MIT 许可证](LICENSE)，Gradle Wrapper 保留其原有许可声明。
