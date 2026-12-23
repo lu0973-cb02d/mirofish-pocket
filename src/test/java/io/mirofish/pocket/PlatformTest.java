@@ -93,10 +93,10 @@ public class PlatformTest {
         Context context = RuntimeEnvironment.getApplication();
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         Pocket.foreground = true;
-        Notices.post(context, Notices.Stop.DONE, "t", null);
+        Notices.post(context, Notices.Stop.DONE, "t", null, null);
         assertEquals(0, Shadows.shadowOf(manager).getAllNotifications().size());
         Pocket.foreground = false;
-        Notices.post(context, Notices.Stop.DONE, "t", null);
+        Notices.post(context, Notices.Stop.DONE, "t", null, null);
         assertEquals(1, Shadows.shadowOf(manager).getAllNotifications().size());
     }
 

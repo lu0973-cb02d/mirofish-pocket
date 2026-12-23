@@ -816,10 +816,11 @@
       notice('分支已保存，点击继续推演后才会调用模型')
     })
   }
+  // MiroFish Studio reads this file, so a field that is renamed here has to be renamed there too.
   $('configExport').onclick = () => {
-    const { title, model, actors, size, rounds, news, tools, split, scheduledMode, minutes, forumMinutes, startHour, seed, topics, direction, scheduled, ontology, budget } = project
-    if (confirm('将导出项目名称、模型名称、角色档案和新增事件，可能含有资料摘录。继续？')) {
-      window.PocketFiles.saveConfig(JSON.stringify({ title, model, actors, size, rounds, news, tools, split, scheduledMode, minutes, forumMinutes, startHour, seed, topics, direction, scheduled, ontology, budget }, null, 2))
+    const { title, material, model, actors, size, rounds, news, tools, split, scheduledMode, minutes, forumMinutes, startHour, seed, topics, direction, scheduled, ontology, budget } = project
+    if (confirm('将导出项目名称、资料全文、模型名称、角色档案和事件，不含密钥。继续？')) {
+      window.PocketFiles.saveAs(title + '.json', 'application/json', JSON.stringify({ title, material, model, actors, size, rounds, news, tools, split, scheduledMode, minutes, forumMinutes, startHour, seed, topics, direction, scheduled, ontology, budget }, null, 2))
     }
   }
   $('again').onclick = () => {
@@ -865,5 +866,15 @@
   switchMode('deep')
   pocket.connected()
   locks()
-  if (task && task.snapshot() !== '{}') monitor(true).then(state => state.error && notice(state.error), e => notice(e.message))
+  // Android may start an interrupted run again by itself, also after the page has loaded.
+  function follow(loaded) {
+    if (busy.job || task.snapshot() === '{}') return
+    if (!loaded) notice('推演在后台接着跑，可在「项目」里查看')
+    monitor(loaded).then(state => state.error && notice(state.error), e => notice(e.message))
+    if (!loaded && tab === 'projects') library()
+  }
+  if (task) {
+    follow(true)
+    setInterval(follow, 2000, false)
+  }
 })()

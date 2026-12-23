@@ -5,6 +5,7 @@ import static io.mirofish.pocket.FakeServer.ok;
 import static org.junit.Assert.*;
 
 import java.net.InetAddress;
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 import org.json.JSONObject;
@@ -13,6 +14,7 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 
 @RunWith(RobolectricTestRunner.class)
@@ -226,6 +228,40 @@ public class ModelCallTest {
                 "https://a.example/v1/chat/completions?x=1", "https://a.example/v1/chat/completions#f",
                 "https://a.example/v1/models", "not a url", "mailto:a@b"})
             assertThrows(url, ModelError.class, () -> ModelClient.address(url));
+    }
+
+    @Test public void aSelfSignedServerIsReachedOnlyWithTheAcceptedCertificate() throws Exception {
+        Trust.load(RuntimeEnvironment.getApplication());
+        try (FakeServer server = FakeServer.secure(ok("好")); FakeServer other = FakeServer.secure(ok("假"))) {
+            ModelError refused = fail(server);
+            assertEquals(ModelError.Kind.CERTIFICATE, refused.kind);
+            assertTrue(refused.getMessage().contains("测试连接"));
+            JSONObject reply = ModelClient.probeReply(server.url(), KEY, "m");
+            assertEquals("证书不受信任，已停止连接。", reply.getString("error"));
+            String fingerprint = reply.getString("certificate");
+            assertTrue(fingerprint, fingerprint.matches("([0-9A-F]{2}:){31}[0-9A-F]{2}"));
+            assertEquals(fingerprint, ModelClient.modelsReply(server.url(), KEY).getString("certificate"));
+            assertTrue("something was sent before the user agreed", server.bodies.isEmpty());
+
+            assertTrue(Trust.accept(URI.create(server.url()), fingerprint));
+            assertEquals("好", ModelCall.run(server.url(), KEY, BODY, 5000).text);
+            assertFalse(ModelClient.probeReply(server.url(), KEY, "m").has("certificate"));
+
+            // The same address shows another certificate than the accepted one.
+            assertTrue(Trust.accept(URI.create(other.url()), fingerprint));
+            assertTrue(fail(other).getMessage().startsWith("服务器的证书和你信任过的那张不一样"));
+            assertNotEquals(fingerprint, ModelClient.probeReply(other.url(), KEY, "m").getString("certificate"));
+            assertTrue(other.bodies.isEmpty());
+
+            assertFalse(Trust.accept(URI.create("https://8.8.8.8/v1/chat/completions"), fingerprint));
+            // A public name can be sent to a machine on the local network, so where it leads does not matter.
+            for (String name : new String[]{"127.0.0.1", "[fd00::1]", "localhost", "nas", "NAS.local", "box.fritz.lan", "a.home.arpa"})
+                assertTrue(name, Trust.localName(name));
+            for (String name : new String[]{"api.example.com", "local.example.com", "nas.local.example", "a.lan.", "8.8.8.8.nip.io", null})
+                assertFalse(name, Trust.localName(name));
+            Trust.forget();
+            assertEquals(ModelError.Kind.CERTIFICATE, fail(server).kind);
+        }
     }
 
     @Test public void probeAndModelList() throws Exception {

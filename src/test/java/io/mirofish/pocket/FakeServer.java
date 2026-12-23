@@ -2,6 +2,8 @@ package io.mirofish.pocket;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -9,10 +11,14 @@ import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.security.KeyStore;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ConcurrentLinkedDeque;
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLServerSocket;
 
 /**
  * A scripted model endpoint on the loopback interface. The last reply repeats.
@@ -34,9 +40,11 @@ final class FakeServer implements AutoCloseable {
     private final ConcurrentLinkedDeque<Reply> replies = new ConcurrentLinkedDeque<>();
     private final ServerSocket server;
 
-    FakeServer(Reply... script) throws IOException {
+    FakeServer(Reply... script) throws IOException { this(new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1")), script); }
+
+    private FakeServer(ServerSocket server, Reply... script) {
+        this.server = server;
         Collections.addAll(replies, script);
-        server = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"));
         daemon(() -> {
             while (!server.isClosed()) try {
                 Socket socket = server.accept();
@@ -45,6 +53,26 @@ final class FakeServer implements AutoCloseable {
                 return;
             }
         });
+    }
+
+    /** With a new self-signed certificate, for a name that is not the server's. */
+    static FakeServer secure(Reply... script) throws Exception {
+        File file = File.createTempFile("pocket", ".p12");
+        char[] password = "changeit".toCharArray();
+        if (!file.delete() || new ProcessBuilder(System.getProperty("java.home") + "/bin/keytool", "-genkeypair", "-keystore",
+                file.getPath(), "-storetype", "PKCS12", "-storepass", "changeit", "-keyalg", "RSA", "-dname", "CN=box")
+                .inheritIO().start().waitFor() != 0) throw new IOException("keytool");
+        KeyStore store = KeyStore.getInstance("PKCS12");
+        try (InputStream input = new FileInputStream(file)) {
+            store.load(input, password);
+        } finally {
+            file.delete();
+        }
+        KeyManagerFactory keys = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+        keys.init(store, password);
+        SSLContext tls = SSLContext.getInstance("TLS");
+        tls.init(keys.getKeyManagers(), null, null);
+        return new FakeServer(tls.getServerSocketFactory().createServerSocket(0, 50, InetAddress.getByName("127.0.0.1")), script);
     }
 
     private static void daemon(Runnable task) {
@@ -59,7 +87,7 @@ final class FakeServer implements AutoCloseable {
         return new Reply(200, "{\"choices\":[{\"message\":{\"content\":\"" + content + "\"},\"finish_reason\":\"" + reason + "\"}]}");
     }
 
-    String url() { return "http://127.0.0.1:" + server.getLocalPort() + "/v1/chat/completions"; }
+    String url() { return (server instanceof SSLServerSocket ? "https" : "http") + "://127.0.0.1:" + server.getLocalPort() + "/v1/chat/completions"; }
 
     private static String line(InputStream input) throws IOException {
         ByteArrayOutputStream line = new ByteArrayOutputStream();

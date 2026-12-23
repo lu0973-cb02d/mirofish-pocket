@@ -72,6 +72,7 @@ public class Pocket extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        Trust.load(this);
         FrameLayout frame = new FrameLayout(this);
         frame.setFitsSystemWindows(true);
         page = new WebView(this);

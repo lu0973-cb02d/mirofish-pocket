@@ -7,12 +7,16 @@ android {
         minSdk 26
         targetSdk 36
         versionCode 10
-        versionName '0.4.1-preview'
+        versionName '0.4.1'
         testInstrumentationRunner "io.mirofish.pocket.PocketSmoke"
     }
     testOptions { unitTests {
         includeAndroidResources = true
-        all { systemProperty 'robolectric.dependency.repo.url', System.getenv('ROBOLECTRIC_REPO') ?: 'https://repo1.maven.org/maven2' }
+        all {
+            systemProperty 'robolectric.dependency.repo.url', System.getenv('ROBOLECTRIC_REPO') ?: 'https://repo1.maven.org/maven2'
+            // Android's TLS library looks into this package, which a desktop JVM keeps closed.
+            jvmArgs '--add-opens=java.base/java.net=ALL-UNNAMED'
+        }
     } }
 }
 dependencies {

@@ -100,6 +100,8 @@ final class ModelCall {
                         continue;
                     }
                     if (!recover) throw e;
+                    if (e.kind == ModelError.Kind.CERTIFICATE && Trust.local(ModelClient.address(endpoint)))
+                        throw e.with("如果是自己的服务，请到「连接」里点「测试连接」，核对后信任它的证书。");
                     if (e.kind == ModelError.Kind.TRUNCATED) {
                         String field = json.has("max_completion_tokens") ? "max_completion_tokens" : "max_tokens";
                         int limit = json.optInt(field);
