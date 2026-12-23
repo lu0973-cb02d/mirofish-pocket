@@ -1,6 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-permission android:name="android.permission.INTERNET"/>
-  <application android:usesCleartextTraffic="false" android:label="MiroFish Pocket" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false">
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+  <application android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:networkSecurityConfig="@xml/network_security" android:label="MiroFish Pocket" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false">
+    <service android:name=".SimulationService" android:foregroundServiceType="dataSync" android:exported="false"/>
     <activity android:name=".Pocket" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|screenLayout" android:exported="true">
       <intent-filter>
         <action android:name="android.intent.action.MAIN"/>

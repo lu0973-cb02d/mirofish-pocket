@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cleartext is allowed here only because this file cannot express address ranges.
+     The real restriction (http for loopback and LAN addresses only) is in ModelClient,
+     the single place that opens network connections. -->
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+    <base-config cleartextTrafficPermitted="true" tools:ignore="InsecureBaseConfiguration"/>
+</network-security-config>

@@ -4,6 +4,12 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      emulator:
+        description: Also run the UI check on an emulator
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -36,8 +42,15 @@ jobs:
         with:
           packages: platform-tools
       - run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+            ~/.m2/repository/org/robolectric
+          key: libraries-${{ hashFiles('build.gradle', 'settings.gradle', 'gradle/wrapper/gradle-wrapper.properties') }}
       - run: npm test
-      - run: bash gradlew assembleDebug assembleDebugAndroidTest lintDebug
+      - run: bash gradlew testDebugUnitTest assembleDebug assembleDebugAndroidTest lintDebug
       - name: Package a test build
         if: github.ref == 'refs/heads/main' && matrix.api == 33
         working-directory: build/outputs/apk/debug
@@ -51,7 +64,7 @@ jobs:
             build/outputs/apk/debug/SHA256SUMS.txt
           if-no-files-found: error
       - name: Check the Android UI on a disposable emulator
-        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || inputs.emulator
         timeout-minutes: 15
         run: |
           df -h /
@@ -76,11 +89,18 @@ jobs:
             sleep 2
           done
           adb get-state
-          until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 3; done
-          adb shell input keyevent 82
-          adb shell wm size
-          adb shell wm density
-          adb shell wm dismiss-keyguard
-          adb shell settings put system screen_off_timeout 600000
-          adb shell dumpsys webviewupdate | head -6
+          # Right after the start, a command on the device can hang for good.
+          device() {
+            for attempt in 1 2 3; do
+              if timeout 30 adb shell "$@"; then return; fi
+            done
+            return 1
+          }
+          until [ "$(timeout 30 adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 3; done
+          device input keyevent 82
+          device wm size
+          device wm density
+          device wm dismiss-keyguard
+          device settings put system screen_off_timeout 600000
+          timeout 30 adb shell dumpsys webviewupdate | head -6
           python3 tests/android_smoke.py
