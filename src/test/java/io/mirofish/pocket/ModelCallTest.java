@@ -116,6 +116,23 @@ public class ModelCallTest {
         assertEquals(-1, ModelClient.retryAfter("soon"));
     }
 
+    @Test public void aRateLimitThatNamesAWaitIsNotAnEmptyAccount() {
+        Object[][] cases = {
+                {7000L, "{\"error\":{\"message\":\"You exceeded your current quota, check your billing\"}}", 7000L},
+                {-1L, "{\"error\":{\"message\":\"Quota exceeded. Please retry in 37.5s.\"}}", 37500L},
+                {-1L, "{\"error\":{\"message\":\"quota\",\"details\":[{\"retryDelay\": \"41s\"}]}}", 41000L},
+                {-1L, "billing: retry after 2m30s", 150000L},
+                {-1L, "quota, retry after 20", 20000L},
+        };
+        for (Object[] c : cases) {
+            ModelError error = ModelClient.failure(429, (long) c[0], (String) c[1], KEY);
+            assertEquals((String) c[1], ModelError.Kind.BUSY, error.kind);
+            assertEquals((String) c[1], (long) c[2], error.retryAfterMs);
+        }
+        assertEquals(ModelError.Kind.QUOTA, ModelClient.failure(429, -1, "insufficient_quota", KEY).kind);
+        assertEquals(ModelError.Kind.QUOTA, ModelClient.failure(402, 1000, "retry in 5s", KEY).kind);
+    }
+
     @Test public void cancellingInterruptsTheWait() throws Exception {
         ModelCall.delays = new long[]{60000, 60000, 60000};
         try (FakeServer server = new FakeServer(status(500, ""))) {

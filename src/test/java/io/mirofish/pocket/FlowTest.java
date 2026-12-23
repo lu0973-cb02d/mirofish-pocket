@@ -656,6 +656,12 @@ public class FlowTest {
         assertEquals(rows - 1, number("SELECT count(*) FROM rows"));
     }
 
+    @Test public void onlyALocalServerMayBeUsedWithoutAKey() throws Exception {
+        assertThrows(java.io.IOException.class, () -> studio.execute(input(3, 1), ""));
+        JSONObject local = input(3, 1).put("url", "http://192.168.1.10:11434/v1/chat/completions");
+        assertEquals(3, studio.execute(local, "").getJSONArray("actors").length());
+    }
+
     // 9. Size
 
     @Test public void savingARoundOfALargeProjectStaysSmall() throws Exception {

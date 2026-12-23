@@ -156,7 +156,8 @@ final class Studio implements AutoCloseable {
         JSONObject project = create ? create(input) : store.load(input.optLong("id"));
         if (!create && (!project.getString("url").equals(input.getString("url"))
                 || !project.getString("model").equals(input.getString("model")))) throw new ModelChanged();
-        if (key.trim().isEmpty()) throw new IOException("请先填写 API Key");
+        // ModelClient only allows http to the local network, where servers often need no key.
+        if (key.trim().isEmpty() && !project.getString("url").startsWith("http://")) throw new IOException("请先填写 API Key");
         settings(project, input);
         if ((create || action.equals("step")) && input.has("injection")) {
             int size = project.getInt("size"), done = project.getJSONArray("events").length();

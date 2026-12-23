@@ -13,8 +13,8 @@ button,input,textarea,select{font:inherit;color:inherit;border-radius:12px;width
 button{min-height:46px;background:#11614f;color:white;border:none;font-weight:600;padding:11px;cursor:pointer}
 button:active{opacity:.72}
 button:disabled{opacity:.55;cursor:default}
-.plain,.link{background:none;color:#00776e;font-size:13px;width:auto;min-height:38px;padding:4px 0}
-#connect{background:#e0efec;padding:0 11px;border-radius:24px;min-height:34px}
+.plain,.link{background:none;color:#00776e;font-size:13px;width:auto;min-height:40px;padding:4px 0}
+#connect{background:#e0efec;padding:0 11px;border-radius:24px;min-height:40px}
 #connect i{width:7px;height:7px;background:#e89942;border-radius:100%}
 #connect.ready i{background:#009274}
 .hero{position:relative;overflow:hidden;border-radius:21px;isolation:isolate;background:#0b2c40;color:#fff;height:120px}
@@ -29,7 +29,7 @@ h1{font-size:26px;margin:12px 0 5px;line-height:1.4;overflow-wrap:anywhere}
 .seg .active{background:white;color:#006c63;box-shadow:0 2px 5px #0c334314}
 section,#quickResults,.project{background:white;padding:14px;margin:0 0 14px;border:1px solid #e1eaeb;border-radius:18px;box-shadow:0 3px 10px #0e444907;overflow-wrap:anywhere}
 h2{font-size:17px;margin:0 0 11px;min-height:30px}
-h2 .link{margin-left:auto;min-height:32px}
+h2 .link{margin-left:auto}
 em{color:#00736c;background:#dcf4ee;font:600 12px/26px monospace;text-align:center;width:29px;border-radius:8px;margin-right:9px;flex-shrink:0}
 input,textarea,select{display:block;padding:11px 12px;margin:6px 0 12px;background:#f7fafb;color:#163749;border:1px solid #dbe5e7;font-weight:400;font-size:15px}
 textarea{resize:vertical;line-height:1.7}
@@ -54,8 +54,8 @@ nav svg{display:block;width:24px;fill:none;stroke:currentColor;stroke-width:1.8;
 .project small{display:block}
 #controls{margin-top:16px}
 progress{width:100%;accent-color:#008a7a;display:block;margin:12px 0}
-details{padding:12px 0}
-summary{cursor:pointer;color:#006f67}
+details{padding:4px 0}
+summary{cursor:pointer;color:#006f67;padding:8px 0;min-height:40px}
 #chart{display:flex;align-items:flex-end;height:96px;border-bottom:1px solid #ccd}
 #chart i{background:#159882;flex:1;margin-right:2px}
 #chart i.low{background:#ea9655}
@@ -81,3 +81,9 @@ summary{cursor:pointer;color:#006f67}
 #subset input{width:22px;height:22px}
 #agentLog pre{max-height:320px;overflow:auto}
 #schemaSettings{margin:12px 0}
+.actions{display:flex;gap:8px;margin:10px 0}
+.actions button{flex:1;margin:0;min-width:0}
+.check{display:flex;align-items:center;gap:10px;min-height:44px}
+.check input{width:22px;height:22px;margin:0;flex-shrink:0}
+.danger{overflow-wrap:anywhere}
+.fixed summary{font-size:13px;color:#8a5a12}

@@ -12,6 +12,8 @@ import java.time.format.DateTimeParseException;
 import java.util.Locale;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLHandshakeException;
 import javax.net.ssl.SSLPeerUnverifiedException;
@@ -281,9 +283,32 @@ final class ModelClient {
         }
     }
 
+    private static final Pattern WAIT = Pattern.compile(
+            "(?:retry (?:in|after) |retrydelay\"?\\s*:\\s*\"?)((?:\\d+(?:\\.\\d+)?(?:ms|h|m|s)?)+)");
+    private static final Pattern PART = Pattern.compile("(\\d+(?:\\.\\d+)?)(ms|h|m|s)?");
+
+    /** The wait named in an error text such as "retry in 2m30s" or "retryDelay": "37s", or -1. */
+    private static long bodyWait(String lower) {
+        Matcher found = WAIT.matcher(lower);
+        if (!found.find()) return -1;
+        double ms = 0;
+        for (Matcher part = PART.matcher(found.group(1)); part.find(); ) {
+            String unit = part.group(2) == null ? "s" : part.group(2);
+            ms += Double.parseDouble(part.group(1))
+                    * (unit.equals("ms") ? 1 : unit.equals("s") ? 1000 : unit.equals("m") ? 60000 : 3600000);
+        }
+        return (long) Math.ceil(ms);
+    }
+
     static ModelError failure(int status, long retryAfterMs, String raw, String key) {
         String lower = raw.toLowerCase(Locale.ROOT);
         boolean unpaid = lower.matches("(?s).*(quota|billing|余额|欠费|arrears|insufficient.balance).*");
+        // A wait given by the provider means a rate limit, even when the text mentions quota or billing.
+        long hinted = status == 429 ? retryAfterMs >= 0 ? retryAfterMs : bodyWait(lower) : -1;
+        if (hinted >= 0) {
+            unpaid = false;
+            retryAfterMs = hinted;
+        }
         ModelError.Kind kind;
         String text;
         if (status == 401 || status == 403) {
