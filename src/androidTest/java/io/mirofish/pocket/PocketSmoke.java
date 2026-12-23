@@ -259,7 +259,7 @@ public class PocketSmoke extends Instrumentation {
         await("el('quick').click(), el('start').click(), true");
         await("el('progress').textContent.includes('调用失败') && !el('start').disabled");
         connect(base);
-        await("el('probe').click(), true");
+        await("document.querySelector('[data-tab=settings]').click(), el('probe').click(), true");
         await("el('checkResult').textContent.includes('证书不受信任') && el('trust').offsetParent"
                 + " && el('fingerprint').textContent==='" + options.getString("fingerprint") + "'");
         await("!PocketModel.trust('00:11') && !PocketModel.trust('')");
@@ -271,7 +271,7 @@ public class PocketSmoke extends Instrumentation {
         await("el('listModels').click(), true");
         await("!el('modelChoice').hidden && el('modelPick').options.length===3");
         await("type('modelPick','test2'), el('model').value==='test2'");
-        await("type('model','test'), true");
+        await("type('model','test'), document.querySelector('[data-tab=home]').click(), true");
     }
 
     private void checkQuick() throws Exception {
