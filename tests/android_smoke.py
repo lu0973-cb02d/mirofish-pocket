@@ -480,6 +480,18 @@ def adb(*args, timeout=180):
     ).strip()
 
 
+def device_log():
+    """Why a process died is only written here: the instrumentation just says that it did."""
+    try:
+        lines = adb("logcat", "-d", "-b", "main,system,crash", "-t", "4000").splitlines()
+    except (subprocess.SubprocessError, OSError) as error:
+        return [f"not available: {error}"]
+    telling = re.compile(
+        r"AndroidRuntime|DEBUG +:|libc +:|chromium|cr_|lowmemorykiller|ActivityManager|" + re.escape(PACKAGE)
+    )
+    return [line for line in lines if telling.search(line)][-120:]
+
+
 def run_test(folder):
     key, cert = folder / "key", folder / "cert"
     subprocess.run(
@@ -552,6 +564,8 @@ def run_test(folder):
             print("Latest requests (title, step, actor, round, model, status):")
             print(*fixture.log[-15:], sep="\n")
             print(*fixture.errors[:5], sep="\n")
+            print("Device log:")
+            print(*device_log(), sep="\n")
             raise
         finally:
             server.shutdown()

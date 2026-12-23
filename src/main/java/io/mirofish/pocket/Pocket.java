@@ -3,24 +3,39 @@ package io.mirofish.pocket;
 import android.app.Activity;
 import android.content.pm.PackageInfo;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.view.View;
 import android.webkit.*;
 import android.widget.FrameLayout;
 
 public class Pocket extends Activity {
+    private static final long STEADY = 10000;
+    private static long rebuilt = -STEADY;
     private Documents documents;
     private WebView page;
+    /** The page is gone and has to be built again once the user is back. */
+    private boolean lost;
     /** Whether the user can see the app, which decides if a result needs a notification. */
     static volatile boolean foreground;
 
     @Override protected void onResume() {
         super.onResume();
         foreground = true;
+        if (lost) rebuild();
     }
 
     @Override protected void onPause() {
         foreground = false;
         super.onPause();
+    }
+
+    /** A page that goes away again right after starting over would only keep doing so. */
+    private void rebuild() {
+        long now = SystemClock.elapsedRealtime();
+        boolean again = now - rebuilt < STEADY;
+        rebuilt = now;
+        if (again) finish();
+        else recreate();
     }
 
     // Legacy back events on API 26–32. Newer Android uses the dispatcher below.
@@ -80,6 +95,15 @@ public class Pocket extends Activity {
         page.setWebChromeClient(new WebChromeClient());
         page.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                return true;
+            }
+
+            /** The system ends the page's own process when memory is short. Unhandled, that ends the simulation too. */
+            @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                frame.removeView(page);
+                page.destroy();
+                lost = true;
+                if (foreground) rebuild();
                 return true;
             }
         });

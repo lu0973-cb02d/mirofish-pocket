@@ -4,16 +4,24 @@ import static org.junit.Assert.*;
 
 import android.app.NotificationManager;
 import android.content.Context;
+import android.os.Looper;
+import android.view.View;
+import android.view.ViewGroup;
+import android.webkit.WebView;
+import java.time.Duration;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.Shadows;
+import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowSystemClock;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 34)
@@ -82,6 +90,47 @@ public class PlatformTest {
         Pocket.foreground = false;
         Notices.post(context, Notices.Stop.DONE, "t", null);
         assertEquals(1, Shadows.shadowOf(manager).getAllNotifications().size());
+    }
+
+    private static WebView page(View view) {
+        if (view instanceof WebView) return (WebView) view;
+        for (int i = 0; view instanceof ViewGroup && i < ((ViewGroup) view).getChildCount(); i++) {
+            WebView found = page(((ViewGroup) view).getChildAt(i));
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    private static void lose(Pocket app) {
+        WebView page = page(app.getWindow().getDecorView());
+        assertTrue(Shadows.shadowOf(page).getWebViewClient().onRenderProcessGone(page, null));
+        assertNull(page(app.getWindow().getDecorView()));
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+    }
+
+    @Test public void aLostPageIsBuiltAgain() {
+        ActivityController<Pocket> controller = Robolectric.buildActivity(Pocket.class).setup();
+        Pocket first = controller.get();
+        lose(first);
+        Pocket second = controller.get();
+        assertNotSame(first, second);
+        assertNotNull(page(second.getWindow().getDecorView()));
+
+        // Out of sight there is nothing to show yet, and memory is what was short.
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(11));
+        controller.pause();
+        lose(second);
+        assertSame(second, controller.get());
+        controller.resume();
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        assertNotSame(second, controller.get());
+
+        // A page that cannot even start is not started for ever.
+        Pocket third = controller.get();
+        lose(third);
+        assertSame(third, controller.get());
+        assertTrue(third.isFinishing());
+        Pocket.foreground = false;
     }
 
     @Test public void fileNamesAreCleaned() {

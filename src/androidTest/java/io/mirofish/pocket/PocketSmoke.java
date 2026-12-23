@@ -8,6 +8,7 @@ import android.content.pm.ActivityInfo;
 import android.graphics.Bitmap;
 import android.database.sqlite.SQLiteDatabase;
 import android.graphics.Color;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
@@ -77,8 +78,12 @@ public class PocketSmoke extends Instrumentation {
     /** Starts the app and adds the two helpers the steps use: confirm everything, and type into a field. */
     private void open() throws Exception {
         launch();
-        await("document.getElementById('launch') && document.getElementById('launch').offsetWidth > 0"
-                + " && typeof window.PocketModel === 'object' && typeof window.pocketSettings === 'object'");
+        await("document.getElementById('launch') && document.getElementById('launch').offsetWidth > 0");
+        ready();
+    }
+
+    private void ready() throws Exception {
+        await("typeof window.PocketModel === 'object' && typeof window.pocketSettings === 'object'");
         await("window.asked = [], window.confirm = text => { asked.push(text); return true },"
                 + "window.type = (id, value) => { el(id).value = value;"
                 + "for (const name of ['input', 'change']) el(id).dispatchEvent(new Event(name, {bubbles: true})) }, true");
@@ -408,6 +413,20 @@ public class PocketSmoke extends Instrumentation {
         noPlainKey(getTargetContext().getDataDir());
     }
 
+    /** The system may end the page's own process at any time. Neither the app nor its job may go with it. */
+    private void losePage() throws Exception {
+        if (Build.VERSION.SDK_INT < 29) return;
+        ActivityMonitor next = addMonitor(Pocket.class.getName(), null, false);
+        runOnMainSync(() -> {
+            if (!page.getWebViewRenderProcess().terminate()) throw new AssertionError("The page is still there");
+        });
+        activity = next.waitForActivityWithTimeout(20000);
+        removeMonitor(next);
+        if (activity == null) throw new AssertionError("The page did not come back");
+        runOnMainSync(() -> page = find(activity.getWindow().getDecorView()));
+        ready();
+    }
+
     private void resumeAfterRestart() throws Exception {
         trust();
         await("el('key').value==='" + options.getString("key") + "' && el('remember').checked && el('model').value==='test'");
@@ -416,6 +435,7 @@ public class PocketSmoke extends Instrumentation {
         await("el('library').querySelector('button').click(), true");
         await("!el('workspace').hidden && el('events').children.length===3 && !el('resume').disabled");
         await("el('resume').click(), true");
+        losePage();
         await("el('result').textContent.includes('restart-运营方') && el('events').children.length===9 && !el('remove').disabled", 60);
         // Unchecking deletes what was saved, and a key typed afterwards stays in memory only.
         await("el('remember').click(), type('key','" + options.getString("key") + "'), !el('remember').checked");
