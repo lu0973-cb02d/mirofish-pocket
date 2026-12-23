@@ -492,6 +492,24 @@ def device_log():
     return [line for line in lines if telling.search(line)][-120:]
 
 
+class Bystander(RuntimeError):
+    """Android ended the app because of another process, so the run says nothing about the app."""
+
+
+def bystander(lines):
+    """The provider whose process took the app along when it died, if that is how the app last ended.
+
+    A WebView keeps the emoji font of Google Play services open, and Android ends every app that holds
+    on to a provider when its process goes. Play services restarts while a fresh emulator settles in.
+    """
+    provider = ""
+    for line in lines:
+        if re.search(rf"(Start proc|Killing) \d+:{re.escape(PACKAGE)}/", line):
+            found = re.search(r"depends on provider (\S+) in dying proc", line)
+            provider = found[1] if found else ""
+    return provider
+
+
 def run_test(folder):
     key, cert = folder / "key", folder / "cert"
     subprocess.run(
@@ -565,7 +583,10 @@ def run_test(folder):
             print(*fixture.log[-15:], sep="\n")
             print(*fixture.errors[:5], sep="\n")
             print("Device log:")
-            print(*device_log(), sep="\n")
+            lines = device_log()
+            print(*lines, sep="\n", flush=True)
+            if provider := bystander(lines):
+                raise Bystander(f"Android ended the app together with {provider}") from None
             raise
         finally:
             server.shutdown()
@@ -650,6 +671,19 @@ def self_test():
     assert ask("both", decision(1, "乘客", [{"轮次": 1, "备忘": "private0"}]))[0] == 500
     assert len(fixture.errors) == 5, fixture.errors
     assert verify(fixture), "an incomplete run must not pass"
+
+    # Only a death that the system blames on somebody else's provider earns another try.
+    font = "com.google.android.gms/.fonts.provider.FontsProvider"
+    start = f"I ActivityManager: Start proc 7:{PACKAGE}/u0a1 for added application {PACKAGE}"
+    along = (
+        f"I ActivityManager: Killing 7:{PACKAGE}/u0a1 (adj 0): depends on provider {font}"
+        " in dying proc com.google.android.gms.persistent (adj -10000)"
+    )
+    other = along.replace(PACKAGE, "com.example.other")
+    crash = f"E AndroidRuntime: Process: {PACKAGE}, PID: 7"
+    assert bystander([start, along, other]) == font
+    assert not bystander([start, along, start, crash])
+    assert not bystander([start, other, crash])
     print("self-test passed")
 
 
@@ -661,9 +695,16 @@ if __name__ == "__main__":
     for directory in ("debug", "androidTest/debug"):
         (apk,) = (Path("build/outputs/apk") / directory).glob("*.apk")
         print(adb("install", "-r", str(apk)))
-    adb("shell", "pm", "clear", PACKAGE)
-    # Otherwise the first run asks for notifications and the system dialog covers the app.
-    if int(adb("shell", "getprop", "ro.build.version.sdk")) >= 33:
-        adb("shell", "pm", "grant", PACKAGE, "android.permission.POST_NOTIFICATIONS")
-    with tempfile.TemporaryDirectory() as tmp:
-        run_test(Path(tmp))
+    for left in (2, 1, 0):
+        adb("shell", "pm", "clear", PACKAGE)
+        # Otherwise the first run asks for notifications and the system dialog covers the app.
+        if int(adb("shell", "getprop", "ro.build.version.sdk")) >= 33:
+            adb("shell", "pm", "grant", PACKAGE, "android.permission.POST_NOTIFICATIONS")
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                run_test(Path(tmp))
+            break
+        except Bystander as error:
+            if not left:
+                raise
+            print(f"{error}. Starting over.", flush=True)
