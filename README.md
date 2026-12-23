@@ -2,7 +2,7 @@
 
 **在 Android 本机管理资料、角色关系、推演进度和报告。**
 
-代码为 0.4.1 预览版，还没有发布安装包，需要自行构建。下方的正式版 0.2.1 只含快速推演和规则实验。
+代码为 0.4.1，安装包还没有发布，需要自行构建。下方的正式版 0.2.1 只含快速推演和规则实验。
 
 [下载 Android v0.2.1](https://github.com/lu0973-cb02d/mirofish-pocket/releases/download/v0.2.1/MiroFishPocket-0.2.1.apk) · [发行说明和校验值](https://github.com/lu0973-cb02d/mirofish-pocket/releases/tag/v0.2.1) · [构建状态](https://github.com/lu0973-cb02d/mirofish-pocket/actions/workflows/android.yml) · [反馈问题](https://github.com/lu0973-cb02d/mirofish-pocket/issues)
 
