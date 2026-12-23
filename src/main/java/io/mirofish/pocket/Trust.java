@@ -13,6 +13,7 @@ import java.security.MessageDigest;
 import java.security.cert.Certificate;
 import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
+import java.util.regex.Pattern;
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLException;
@@ -25,6 +26,9 @@ import javax.net.ssl.X509TrustManager;
  * Afterwards that server has to show exactly this certificate.
  */
 final class Trust {
+    /** An address, a name without a dot, or an ending that no public name has (RFC 6762 appendix G and RFC 8375). */
+    private static final Pattern LOCAL_NAME = Pattern.compile("\\[.+]|[0-9.]+|[^.]+"
+            + "|.+\\.(local|localdomain|lan|home|home\\.arpa|internal|intranet|corp|private)", Pattern.CASE_INSENSITIVE);
     private static volatile SharedPreferences store;
 
     private Trust() {}
@@ -47,8 +51,12 @@ final class Trust {
         if (saved != null) saved.edit().clear().apply();
     }
 
-    /** Outside the local network an unknown certificate may be somebody listening in, so it cannot be accepted there. */
+    /**
+     * Outside the local network an unknown certificate may be somebody listening in, so it cannot be accepted there.
+     * The address alone does not tell: whoever answers for the router can send a public name to a machine next door.
+     */
     static boolean local(URI uri) {
+        if (!localName(uri.getHost())) return false;
         try {
             for (InetAddress address : InetAddress.getAllByName(uri.getHost()))
                 if (!ModelClient.local(address)) return false;
@@ -57,6 +65,8 @@ final class Trust {
             return false;
         }
     }
+
+    static boolean localName(String host) { return host != null && LOCAL_NAME.matcher(host).matches(); }
 
     /** Lets a connection through only when the server shows the accepted certificate. The name in it does not matter. */
     static void only(HttpsURLConnection connection, String fingerprint) throws GeneralSecurityException {

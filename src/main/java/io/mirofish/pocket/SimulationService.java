@@ -251,7 +251,7 @@ public final class SimulationService extends Service {
             job.key = key;
             job.runner.roundPause = saved.getBoolean("roundPause", false);
             return latest = job;
-        }
+        } else interrupted("App 正在做别的事，等它做完再点「接着跑」。", true);
         return null;
     }
 
@@ -266,7 +266,10 @@ public final class SimulationService extends Service {
     private void interrupted(String advice, boolean again) {
         JSONObject input = input();
         if (input == null) return;
-        Notices.post(this, Notices.Stop.KILLED, input.optString("title").trim(), advice, !again ? null
+        // Until the first save there is no project to go on with, only the form the user filled in.
+        boolean saved = !"create".equals(input.optString("action"));
+        if (!saved && !again) advice = "打开 App 再点一次「开始多角色推演」，填好的内容还在。";
+        Notices.post(this, saved ? Notices.Stop.KILLED : Notices.Stop.UNSAVED, input.optString("title").trim(), advice, !again ? null
                 : PendingIntent.getForegroundService(this, 2, new Intent(this, SimulationService.class).setAction(RESUME),
                         PendingIntent.FLAG_IMMUTABLE));
         if (!again) unfinished(this).edit().clear().apply();

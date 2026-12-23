@@ -254,6 +254,11 @@ public class ModelCallTest {
             assertTrue(other.bodies.isEmpty());
 
             assertFalse(Trust.accept(URI.create("https://8.8.8.8/v1/chat/completions"), fingerprint));
+            // A public name can be sent to a machine on the local network, so where it leads does not matter.
+            for (String name : new String[]{"127.0.0.1", "[fd00::1]", "localhost", "nas", "NAS.local", "box.fritz.lan", "a.home.arpa"})
+                assertTrue(name, Trust.localName(name));
+            for (String name : new String[]{"api.example.com", "local.example.com", "nas.local.example", "a.lan.", "8.8.8.8.nip.io", null})
+                assertFalse(name, Trust.localName(name));
             Trust.forget();
             assertEquals(ModelError.Kind.CERTIFICATE, fail(server).kind);
         }

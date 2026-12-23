@@ -179,6 +179,35 @@ public class ServiceTest {
         }
     }
 
+    @Test public void saysWhatIsLeftWhenThereIsNoProjectYet() throws Exception {
+        Context context = RuntimeEnvironment.getApplication();
+        SimulationService.unfinished(context).edit().putString("input", new JSONObject().put("action", "create")
+                .put("title", "夜班车").put("material", "资料").put("url", "https://a.example/v1/chat/completions").toString()).commit();
+        SimulationService service = Robolectric.buildService(SimulationService.class).create().get();
+        service.onStartCommand(null, 0, 1);
+        String text = text(notice(context));
+        assertTrue(text, text.startsWith("《夜班车》还没建好就被系统中断了。") && text.contains("「开始多角色推演」"));
+        assertFalse(text, text.contains("保存了") || text.contains("「继续」"));
+        assertTrue(SimulationService.unfinished(context).getAll().isEmpty());
+    }
+
+    @Test public void waitsForTheUserWhileTheAppDoesSomethingElse() throws Exception {
+        Context context = RuntimeEnvironment.getApplication();
+        interrupted(context, "http://127.0.0.1:1/v1/chat/completions", 0);
+        SimulationService service = Robolectric.buildService(SimulationService.class).create().get();
+        Studio.busy.set(true);
+        try {
+            assertEquals(Service.START_NOT_STICKY, service.onStartCommand(null, 0, 1));
+            assertTrue(Studio.busy.get());
+        } finally {
+            Studio.busy.set(false);
+        }
+        assertFalse(SimulationService.running());
+        assertEquals("接着跑", notice(context).actions[0].title.toString());
+        assertTrue(text(notice(context)).contains("等它做完"));
+        assertFalse(SimulationService.unfinished(context).getAll().isEmpty());
+    }
+
     @Implements(Service.class) public static class Refused extends ShadowService {
         static String reason;
 

@@ -15,7 +15,7 @@ final class Notices {
     static final int PROGRESS_ID = 1, RESULT_ID = 2;
 
     /** Why a job stopped. */
-    enum Stop { DONE, ERROR, REVIEW, ROUND, SYSTEM, KILLED, USER }
+    enum Stop { DONE, ERROR, REVIEW, ROUND, SYSTEM, KILLED, UNSAVED, USER }
 
     /** Null means that nothing should be posted. */
     static String result(Stop reason, String title, String error) {
@@ -30,6 +30,7 @@ final class Notices {
             case REVIEW: return name + "的角色和日程已生成，等你确认";
             case SYSTEM: return "系统时限到了，推演已暂停。打开 App 点「继续」即可接着跑";
             case KILLED: return name + "被系统中断了，已完成的部分都保存了。" + error;
+            case UNSAVED: return name + "还没建好就被系统中断了。" + error;
             default: return null;
         }
     }

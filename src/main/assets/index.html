@@ -105,7 +105,7 @@
 <label>单次输出上限<select id="output"><option value="1">标准</option><option value="2">2 倍</option><option value="4">4 倍</option></select></label></div>
 <p class="hint">遇到限流会自动减少同时请求数。回答常被截断时调大输出上限。</p>
 <p class="hint">使用兼容 Chat Completions 的接口。多角色推演需要模型按要求返回 JSON。资料会发给所选模型服务，可能产生费用。</p>
-<p class="hint">公网地址必须用 https。局域网里的模型可以用 http://，密钥可以不填。局域网里的服务用自签名证书时，第一次测试连接会请你核对并信任它。</p>
+<p class="hint">公网地址必须用 https。局域网里的模型可以用 http://，密钥可以不填。局域网里的服务用自签名证书时，请填 IP 或局域网里的名字（如 nas.local），第一次测试连接会请你核对并信任它。</p>
 <button class="secondary" id="notifications" hidden>管理后台推演通知</button>
 <button id="apply">应用设置</button><button class="secondary" id="disconnect">清除连接</button></section></div>
 <div id="workspace" hidden>
