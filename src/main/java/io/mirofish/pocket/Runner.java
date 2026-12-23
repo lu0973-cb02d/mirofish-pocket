@@ -17,7 +17,8 @@ import org.json.JSONObject;
  */
 final class Runner {
     static final String USELESS = "这个模型连续返回了不合要求的内容，请换用支持 JSON 的模型";
-    private static final String UNPARSED = "回答不是要求的 JSON，按不行动处理";
+    private static final String FILTERED = "回答被服务商的内容审核拦下";
+    static final String BLOCKED = "这一轮的回答都不能用，其中有被服务商内容审核拦下的。请改写资料，或换用其他服务商";
 
     /** One decision: an actor on one network ("micro", "forum") or on both at once. */
     private static final class Call {
@@ -226,7 +227,7 @@ final class Runner {
                 if (call.error == null && call.result != null) {
                     Studio.boost(p, call.request, call.result);
                     answer = json(call.result.text);
-                } else if (call.error == null || call.error.kind != ModelError.Kind.EMPTY) {
+                } else if (call.error == null || !call.error.textless()) {
                     ModelError error = call.error != null ? call.error : new ModelError(ModelError.Kind.NETWORK, "调用失败，请检查网络和服务地址。");
                     if (failure == null && !(error.kind == ModelError.Kind.CANCELLED && pause)) failure = error;
                     continue;
@@ -245,17 +246,17 @@ final class Runner {
             if (flying > 0) session.abort();
         }
         if (missing(p).isEmpty()) {
-            boolean usable = commit(p);
+            String useless = commit(p);
             saved(studio, p);
-            if (!usable) throw new Studio.Unusable(USELESS);
+            if (useless != null) throw new Studio.Unusable(useless);
             return true;
         }
         if (failure != null) throw failure;
         return false;
     }
 
-    /** The single-request step of PocketStudio. Returns false when the round had to be thrown away. */
-    static boolean single(JSONObject p, String key) throws Exception {
+    /** The single-request step of PocketStudio. Returns why the round had to be thrown away, or null. */
+    static String single(JSONObject p, String key) throws Exception {
         if (p.optBoolean("scheduledMode")) Scenario.inject(p, p.getJSONArray("events").length() / p.getInt("size") + 1);
         List<Call> calls = missing(p);
         if (!calls.isEmpty()) {
@@ -264,17 +265,19 @@ final class Runner {
             ModelCall.Session session = ModelCall.current.get();
             JSONObject answer = null;
             for (int attempt = 0; attempt < 2 && answer == null; attempt++) {
+                call.error = null;
                 try {
                     ModelCall.Result result = Studio.send(call.request, key, session);
                     Studio.boost(p, call.request, result);
                     answer = json(result.text);
                 } catch (ModelError e) {
-                    if (e.kind != ModelError.Kind.EMPTY) throw e;
+                    if (!e.textless()) throw e;
+                    call.error = e;
                 }
             }
             keep(p, call, answer);
         }
-        return !missing(p).isEmpty() || commit(p);
+        return missing(p).isEmpty() ? commit(p) : null;
     }
 
     private static JSONObject json(String text) {
@@ -357,8 +360,12 @@ final class Runner {
         if (!Repair.has(answer, "memory")) fixed.put("缺少备忘，记为空");
         part.put(call.part.equals("micro") ? "microMemory" : call.part.equals("forum") ? "forumMemory" : "memory",
                 Repair.text(answer, "memory", 160, "备忘", fixed));
-        if (unparsed) part.put("unparsed", true).put("fixed", new JSONArray().put(UNPARSED));
-        else if (fixed.length() > 0) part.put("fixed", fixed);
+        part.put("model", p.getString("model"));
+        if (unparsed) {
+            String why = call.error == null ? "回答不是要求的 JSON"
+                    : call.error.kind == ModelError.Kind.BLOCKED ? FILTERED : "模型没有返回文本";
+            part.put("unparsed", why).put("fixed", new JSONArray().put(why + "，按不行动处理"));
+        } else if (fixed.length() > 0) part.put("fixed", fixed);
         JSONObject pending = p.optJSONObject("pending");
         if (pending == null) p.put("pending", pending = new JSONObject().put("round", number).put("items", new JSONObject()));
         JSONObject items = pending.getJSONObject("items"), item = items.optJSONObject(String.valueOf(call.actor));
@@ -368,36 +375,40 @@ final class Runner {
 
     /**
      * Turns a completed round into events, in actor order because record n belongs to actor (n-1) % size.
-     * Returns false, discarding the round, when not one answer could be read.
+     * When not one answer could be read, discards the round and returns why.
      */
-    private static boolean commit(JSONObject p) throws JSONException {
+    private static String commit(JSONObject p) throws JSONException {
         JSONArray events = p.getJSONArray("events");
         int size = p.getInt("size"), first = events.length() % size, number = events.length() / size + 1;
         JSONObject pending = p.optJSONObject("pending");
         JSONObject items = pending == null ? new JSONObject() : pending.getJSONObject("items");
-        boolean any = false, usable = first > 0;
+        boolean any = false, usable = first > 0, blocked = false;
         for (java.util.Iterator<String> actors = items.keys(); actors.hasNext(); ) {
             JSONObject item = items.getJSONObject(actors.next());
             for (java.util.Iterator<String> parts = item.keys(); parts.hasNext(); ) {
+                JSONObject part = item.getJSONObject(parts.next());
                 any = true;
-                if (!item.getJSONObject(parts.next()).optBoolean("unparsed")) usable = true;
+                if (!part.has("unparsed")) usable = true;
+                if (part.optString("unparsed").equals(FILTERED)) blocked = true;
             }
         }
         p.remove("pending");
-        if (any && !usable) return false;
+        if (any && !usable) return blocked ? BLOCKED : USELESS;
         for (int actor = first; actor < size; actor++) {
             JSONObject item = items.optJSONObject(String.valueOf(actor));
             JSONObject event = combine(item == null ? new JSONObject() : item, actor, number);
+            if (!Studio.switched(p)) event.remove("model");
             events.put(event);
             Knowledge.remember(p, event);
         }
-        return true;
+        return null;
     }
 
     private static JSONObject combine(JSONObject item, int actor, int number) throws JSONException {
         JSONArray fixed = new JSONArray();
         JSONObject both = item.optJSONObject("both"), micro = item.optJSONObject("micro"), forum = item.optJSONObject("forum");
         JSONObject event = both != null ? both : micro != null ? micro : Scenario.idle(actor, number);
+        String before = event.optString("model");
         notes(fixed, event, micro != null ? "短动态：" : "");
         if (micro != null && forum == null)
             event.put("forumIdle", true).put("forum", "").put("memory", event.getString("microMemory"));
@@ -409,6 +420,7 @@ final class Runner {
             }
             String memory = forum.getString("forumMemory");
             event.put("memory", micro != null ? "短动态 · " + event.getString("microMemory") + " / 论坛 · " + memory : memory);
+            if (!before.isEmpty() && !before.equals(event.optString("model"))) event.put("model", before + " / " + event.optString("model"));
         }
         event.remove("unparsed");
         event.remove("fixed");

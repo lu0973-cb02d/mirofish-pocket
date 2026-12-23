@@ -54,6 +54,8 @@ public class ModelCallTest {
                 {400, "{\"error\":{\"message\":\"bad request\"}}", ModelError.Kind.REJECTED, 1, "bad request"},
                 {200, "{\"error\":{\"message\":\"inside success\"}}", ModelError.Kind.REJECTED, 1, "inside success"},
                 {200, "{\"choices\":[{\"message\":{\"content\":\"\"}}]}", ModelError.Kind.EMPTY, 1, ""},
+                {200, "{\"choices\":[{\"finish_reason\":\"content_filter\",\"message\":{\"content\":null}}]}", ModelError.Kind.BLOCKED, 1, "内容审核"},
+                {200, "{\"choices\":[{\"finish_reason\":\"sensitive\",\"message\":{\"content\":\"半句\"}}]}", ModelError.Kind.BLOCKED, 1, "内容审核"},
                 {200, "not json", ModelError.Kind.FORMAT, 1, ""},
         };
         for (Object[] c : cases) {

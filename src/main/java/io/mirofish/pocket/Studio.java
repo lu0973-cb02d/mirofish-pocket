@@ -158,13 +158,13 @@ final class Studio implements AutoCloseable {
                 response = new JSONObject().put("question", Repair.cut(proposal, 500));
             } else if (action.equals("interview")) interview(project, input, key);
             else {
-                boolean composed = advance(project, key);
+                String useless = advance(project, key);
                 project.remove("lastError");
                 project.remove("pausedBy");
-                if (!composed) {
+                if (useless != null) {
                     project.put("calls", calls + session.requests.get() - before);
                     store.save(project, id);
-                    throw new Unusable(Runner.USELESS);
+                    throw new Unusable(useless);
                 }
             }
             project.put("calls", calls + session.requests.get() - before);
@@ -239,6 +239,16 @@ final class Studio implements AutoCloseable {
     private static JSONObject logged(JSONObject p, int from, int sections, long time) throws JSONException {
         return new JSONObject().put("model", p.getString("model")).put("url", p.getString("url"))
                 .put("from", from).put("sections", sections).put("time", time);
+    }
+
+    /** Once a project has used a second model, everything new names its own. What names none is from the first. */
+    static boolean switched(JSONObject project) {
+        JSONArray log = project.optJSONArray("modelLog");
+        return log != null && log.length() > 1;
+    }
+
+    static JSONObject signed(JSONObject project, JSONObject entry) throws JSONException {
+        return switched(project) ? entry.put("model", project.getString("model")) : entry;
     }
 
     private JSONObject switchModel(JSONObject input, long id) throws Exception {
@@ -414,7 +424,7 @@ final class Studio implements AutoCloseable {
             } catch (JSONException | Unusable e) {
                 if (attempt > 0) throw e;
             } catch (ModelError e) {
-                if (attempt > 0 || e.kind != ModelError.Kind.EMPTY) throw e;
+                if (attempt > 0 || !e.textless()) throw e;
             }
         }
     }
@@ -468,16 +478,16 @@ final class Studio implements AutoCloseable {
         });
     }
 
-    /** One persisted step. Returns false when a whole round had to be thrown away. */
-    private static boolean advance(JSONObject p, String key) throws Exception {
+    /** One persisted step. Returns why a whole round had to be thrown away, or null. */
+    private static String advance(JSONObject p, String key) throws Exception {
         if (!prepared(p)) {
             prepare(p, key);
-            return true;
+            return null;
         }
         if (p.has("report")) throw new IOException("项目已完成");
         if (p.getJSONArray("events").length() == p.getInt("size") * p.getInt("rounds")) {
             Research.write(p, key);
-            return true;
+            return null;
         }
         return Runner.single(p, key);
     }
@@ -502,7 +512,7 @@ final class Studio implements AutoCloseable {
         }
         if (actor == -1 && input.optBoolean("investigate")) {
             JSONObject item = Investigation.chat(p, key, evidence.put("采访记录", own).put("问题", question));
-            history.put(item.put("actor", -1).put("question", question));
+            history.put(signed(p, item.put("actor", -1).put("question", question)));
             return;
         }
         String answer = Repair.cut(ask(p, key, actor == -1 ? "作为报告分析师回答问题，引用公开记录的编号，并说明不确定性。" : "以指定角色第一人称回答采访问题，结合自己的行动和记忆。用纯文本，不超过500字。",
@@ -512,6 +522,6 @@ final class Studio implements AutoCloseable {
             JSONArray notes = evidence.getJSONArray("个人记忆");
             for (int i = 0; i < notes.length(); i++) recalled.put(notes.getJSONObject(i).getInt("编号"));
         }
-        history.put(new JSONObject().put("recalled", recalled).put("actor", actor).put("question", question).put("answer", answer));
+        history.put(signed(p, new JSONObject().put("recalled", recalled).put("actor", actor).put("question", question).put("answer", answer)));
     }
 }

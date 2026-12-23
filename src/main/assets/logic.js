@@ -162,7 +162,8 @@ function progressText(p, status) {
 
 function idleText(p) {
   if (p.report) return '推演完成 · 已保存'
-  const why = { system: '系统时限到了，打开 App 后点继续', round: '本轮结束后已暂停，可以加入新事件再继续',
+  const why = { system: '系统时限到了，打开 App 后点继续',
+    round: '本轮结束后已暂停，' + (p.events.length < p.size * p.rounds ? '可以加入新事件再继续' : '继续后写报告'),
     review: '角色和日程已生成，确认后点继续', error: '出错后已停下 · 可继续' }[p.pausedBy]
   if (why) return why
   if (preparation(p)) return '准备中 · 还需 ' + preparation(p) + ' 步'
@@ -187,7 +188,7 @@ function basisNote(p) {
   const s = p.sampling
   const parts = [s ? '共 ' + s.total + ' 条公开记录，规划提纲时参考了其中 ' + s.used + ' 条' : '当前共 ' + p.events.length + ' 条记录']
   const switches = (p.modelLog || []).slice(1).filter(e => e.from > 0 || e.sections > 0).length
-  if (switches) parts.push('中途换过 ' + switches + ' 次模型')
+  if (switches) parts.push('中途换过 ' + switches + ' 次模型，换过之后的记录都标了所用的模型')
   const fixed = p.events.filter(e => e.fixed).length
   if (fixed) parts.push(fixed + ' 条记录的模型回答经过自动修正')
   return '依据说明：' + parts.join('；') + '。'
@@ -217,8 +218,8 @@ function projectMarkdown(p) {
   lines.push('## 行动记录')
   p.news.forEach(n => lines.push('第 ' + n.round + ' 轮新增事件：' + n.text))
   p.events.forEach((e, i) => !(e.microIdle && e.forumIdle) && lines.push('#' + (i + 1) + ' 第 ' + e.round + ' 轮 · ' + name(e.actor) +
-    '\n\n' + e.action + '\n\n论坛' + (e.reply ? '回复 #' + e.reply : '发帖') + '：' + e.forum))
-  p.interviews.forEach(t => lines.push('## ' + name(t.actor) + ' · ' + t.question, t.answer))
+    (e.model ? ' · 模型 ' + e.model : '') + '\n\n' + e.action + '\n\n论坛' + (e.reply ? '回复 #' + e.reply : '发帖') + '：' + e.forum))
+  p.interviews.forEach(t => lines.push('## ' + name(t.actor) + ' · ' + t.question + (t.model ? '（模型 ' + t.model + '）' : ''), t.answer))
   if (!report.includes('依据说明')) lines.push(basisNote(p))
   return lines.join('\n\n')
 }

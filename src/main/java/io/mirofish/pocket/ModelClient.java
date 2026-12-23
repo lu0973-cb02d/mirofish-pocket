@@ -149,9 +149,13 @@ final class ModelClient {
             if (!response.has("choices") && (error instanceof JSONObject || error instanceof String && !((String) error).isEmpty()))
                 throw failure(200, -1, data, key);
             JSONObject choice = response.getJSONArray("choices").getJSONObject(0);
-            if ("length".equals(choice.optString("finish_reason")))
+            String finish = choice.optString("finish_reason");
+            if ("length".equals(finish))
                 throw new ModelError(ModelError.Kind.TRUNCATED,
                         "模型的回答到达输出上限被截断。请在连接设置里调大「输出上限」，或换用更简洁的模型。");
+            // "sensitive" is Zhipu's word for it. Whatever text there is has been cut or replaced.
+            if ("content_filter".equals(finish) || "sensitive".equals(finish))
+                throw new ModelError(ModelError.Kind.BLOCKED, "回答被服务商的内容审核拦下了。请改写资料，或换用其他服务商。");
             JSONObject message = choice.getJSONObject("message");
             String result = message.isNull("content") ? "" : message.getString("content").trim();
             if (result.isEmpty() || result.equals("null")) throw new ModelError(ModelError.Kind.EMPTY, "模型没有返回文本");

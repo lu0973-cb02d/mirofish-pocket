@@ -66,6 +66,8 @@ test('progress text', () => {
   assert.equal(logic.progressText(null, {}), '正在提取角色关系…')
   assert.equal(logic.pendingCount(project({ pending: { round: 1, items: { 0: { micro: {}, forum: {} }, 1: { micro: {} } } } })), 3)
   assert.match(logic.idleText(project({ pausedBy: 'system' })), /系统时限到了/)
+  assert.match(logic.idleText(project({ pausedBy: 'round' })), /可以加入新事件再继续$/)
+  assert.match(logic.idleText(project({ pausedBy: 'round', size: 1, rounds: 1, events: [{}] })), /继续后写报告$/)
   assert.match(logic.idleText(project({ pending: { items: { 0: { both: {} } } } })), /已保存 1 项/)
 })
 
@@ -137,6 +139,12 @@ test('an unfinished project exports what exists and says how far it got', () => 
   const text = logic.projectMarkdown(data)
   assert.match(text, /报告还没写完。当前进度：已完成 1\/3 轮，2 条记录/)
   assert.match(text, /依据说明：当前共 2 条记录；1 条记录的模型回答经过自动修正。$/)
+  const switched = logic.projectMarkdown({ ...data, modelLog: [{ from: 0 }, { from: 2 }],
+    events: [data.events[0], { ...data.events[1], model: 'n' }],
+    interviews: [{ actor: 0, question: '为什么', answer: '因为', model: 'n' }] })
+  assert.match(switched, /#1 第 \d+ 轮 · [^\n]*[^n]\n\n[^]*#2 第 \d+ 轮 · [^\n]* · 模型 n\n/)
+  assert.match(switched, /为什么（模型 n）\n\n因为/)
+  assert.match(switched, /中途换过 1 次模型，换过之后的记录都标了所用的模型/)
   const done = logic.projectMarkdown({ ...data, report: '结论\n\n依据说明：已写。', sampling: { total: 2, used: 2 } })
   assert.equal(done.split('依据说明').length, 2)
   assert.doesNotMatch(done, /还没写完/)

@@ -526,6 +526,21 @@ public class FlowTest {
         assertEquals(6, decisions());
     }
 
+    @Test public void anAnswerTheServiceWithheldSaysSo() throws Exception {
+        JSONObject project = prepared(3, 1, false), other = prepared(3, 1, false);
+        script = a -> {
+            if (who(a).equals("角色0")) throw new ModelError(ModelError.Kind.BLOCKED, "拦下了");
+            return normal(a);
+        };
+        JSONObject e = oneRound(project).getJSONArray("events").getJSONObject(0);
+        assertEquals("pass", e.getString("type"));
+        assertTrue(noted(e, "回答被服务商的内容审核拦下，按不行动处理"));
+        assertFalse(e.has("unparsed"));
+        assertEquals(4, decisions());
+        script = a -> { throw new ModelError(ModelError.Kind.BLOCKED, "拦下了"); };
+        assertEquals(Runner.BLOCKED, assertThrows(Studio.Unusable.class, () -> run(new Runner(), other)).getMessage());
+    }
+
     @Test public void splitAnswersAreSalvagedPerNetwork() throws Exception {
         JSONObject project = prepared(3, 1, true);
         script = a -> a.kind.equals("forum") ? "{\"forumType\":\"评论\",\"forum\":\"好\",\"reply\":9,\"memory\":\"f\"}" : normal(a);
@@ -599,6 +614,52 @@ public class FlowTest {
         after.remove("modelLog");
         studio.store.save(after, project.getLong("id"));
         assertEquals("n", studio.execute(change.put("model", "o"), "").getJSONArray("modelLog").getJSONObject(0).getString("model"));
+    }
+
+    @Test public void everythingAfterASwitchNamesItsModel() throws Exception {
+        JSONObject project = prepared(3, 2, false);
+        assertFalse(oneRound(project).getJSONArray("events").getJSONObject(0).has("model"));
+        // Round 2 stops after one answer, and the project goes on with another model.
+        script = a -> {
+            if (!who(a).equals("角色0")) throw new ModelError(ModelError.Kind.QUOTA, "余额不足");
+            Thread.sleep(100);
+            return normal(a);
+        };
+        Runner runner = new Runner();
+        assertThrows(ModelError.class, () -> run(runner, project));
+        runner.stopped(studio, "余额不足");
+        assertEquals(1, studio.store.load(project.getLong("id")).getJSONObject("pending").getJSONObject("items").length());
+        script = a -> normal(a);
+        JSONObject n = studio.execute(new JSONObject().put("action", "switchModel").put("id", project.getLong("id"))
+                .put("url", URL).put("model", "n"), "");
+        assertEquals(Notices.Stop.DONE, run(new Runner(), n));
+        studio.execute(step(n).put("action", "interview").put("actor", 1).put("question", "为什么"), "k");
+        JSONObject done = studio.store.load(project.getLong("id"));
+        JSONArray events = done.getJSONArray("events");
+        assertFalse(events.getJSONObject(2).has("model"));
+        assertEquals("m", events.getJSONObject(3).getString("model"));
+        assertEquals("n", events.getJSONObject(4).getString("model"));
+        assertEquals("n", events.getJSONObject(5).getString("model"));
+        assertEquals("n", done.getJSONArray("sections").getJSONObject(0).getString("model"));
+        assertEquals("n", done.getJSONArray("interviews").getJSONObject(0).getString("model"));
+    }
+
+    @Test public void aTurnAnsweredByTwoModelsNamesBoth() throws Exception {
+        JSONObject project = prepared(3, 1, true);
+        script = a -> {
+            if (a.kind.equals("forum") || !who(a).equals("角色0")) throw new ModelError(ModelError.Kind.QUOTA, "余额不足");
+            Thread.sleep(100);
+            return normal(a);
+        };
+        Runner runner = new Runner();
+        assertThrows(ModelError.class, () -> run(runner, project));
+        runner.stopped(studio, "余额不足");
+        script = a -> normal(a);
+        JSONObject n = studio.execute(new JSONObject().put("action", "switchModel").put("id", project.getLong("id"))
+                .put("url", URL).put("model", "n"), "");
+        JSONArray events = oneRound(n).getJSONArray("events");
+        assertEquals("m / n", events.getJSONObject(0).getString("model"));
+        assertEquals("n", events.getJSONObject(1).getString("model"));
     }
 
     // 7. Report evidence

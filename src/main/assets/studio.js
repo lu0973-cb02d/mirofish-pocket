@@ -442,7 +442,7 @@
       card.id = 'record-' + (i + 1)
       if (selected === i + 1) card.className = 'selected-record'
       add(card, 'strong', '#' + (i + 1) + '　' + name)
-      add(card, 'p', '第 ' + e.round + ' 轮 · ' + hits + ' 次互动').className = 'hint'
+      add(card, 'p', '第 ' + e.round + ' 轮 · ' + hits + ' 次互动' + (e.model ? ' · 模型 ' + e.model : '')).className = 'hint'
       if (!e.microIdle && value('platform') !== 'forum') {
         add(card, 'small', simTime(p, e, false) + '短动态 · ' + TYPES[e.type] + (e.ref ? ' #' + e.ref : ''))
         add(card, 'p', e.action)
@@ -459,9 +459,6 @@
   }
   $('search').oninput = $('platform').onchange = $('order').onchange = () => { page = 0; timeline() }
   const person = (p, i) => i === -1 ? '报告分析师' : p.actors[i].name
-  function researchSteps(p) {
-    return p.plan ? 1 + p.sections.length : 0
-  }
   function render() {
     const p = project, running = live(p), top = window.scrollY
     const completed = Math.floor(p.events.length / p.size)
@@ -522,7 +519,7 @@
   function outline(p) {
     $('outline').textContent = ''
     if (p.plan) p.plan.forEach((item, i) => {
-      const label = p.sections[i] ? '命中 ' + p.sections[i].hits + ' 条' : '待撰写'
+      const label = p.sections[i] ? '命中 ' + p.sections[i].hits + ' 条' + (p.sections[i].model ? ' · 模型 ' + p.sections[i].model : '') : '待撰写'
       add($('outline'), 'p', item.title + ' · 检索「' + item.query + '」' + label).className = 'hint'
       fixedNote($('outline'), item.fixed, 'plan-fix-' + i)
       const part = p.sections[i]
@@ -551,7 +548,7 @@
     $('talks').textContent = ''
     p.interviews.forEach((item, i) => {
       const entry = add($('talks'), 'div')
-      add(entry, 'small', person(p, item.actor) + ' · ' + item.question)
+      add(entry, 'small', person(p, item.actor) + ' · ' + item.question + (item.model ? ' · 模型 ' + item.model : ''))
       add(entry, 'pre', item.answer)
       if (item.trace && item.trace.length) {
         const detail = keyed(add(entry, 'details'), 'talk-' + i)
@@ -779,7 +776,7 @@
     try { ({ key, ...settings } = pocket.config()) } catch (e) { notice(e.message); return }
     const question = switchQuestion(project, settings)
     if (question && !confirm(question)) return
-    if (!confirm('将发送资料和原问题至 ' + settings.url + '，调用一次模型，可能产生费用。继续？')) return
+    if (!confirm('将发送资料和原问题至 ' + settings.url + '，调用一次模型，出错重试和截断重发会另外计数，可能产生费用。继续？')) return
     const id = project.id, asked = value('query')
     const failed = await working(async () => {
       if (question) await switchTo(id, settings)

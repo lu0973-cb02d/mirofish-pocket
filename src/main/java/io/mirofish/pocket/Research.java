@@ -193,8 +193,8 @@ final class Research {
             Investigation.call(project, trace, number, Studio.parse(text));
             return;
         }
-        sections.put(ReportEvidence.section(evidence, records(project), sections, Repair.cut(text, LONGEST)).put("title", current.getString("title"))
-                .put("query", current.getString("query")).put("hits", evidence.getInt("命中数量")));
+        sections.put(Studio.signed(project, ReportEvidence.section(evidence, records(project), sections, Repair.cut(text, LONGEST))
+                .put("title", current.getString("title")).put("query", current.getString("query")).put("hits", evidence.getInt("命中数量"))));
         if (sections.length() == plan.length()) {
             StringBuilder report = new StringBuilder();
             for (int i = 0; i < sections.length(); i++) {
