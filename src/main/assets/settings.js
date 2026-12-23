@@ -4,7 +4,7 @@
   const $ = id => document.getElementById(id)
   const value = id => $(id).value.trim()
   const vault = window.PocketVault, model = window.PocketModel
-  let timer, models = [], asking = ''
+  let timer, models = [], asking = '', lastCheck
 
   function notice(message) {
     clearTimeout(timer)
@@ -37,7 +37,7 @@
     if ($('key').dataset.origin !== origin) {
       $('key').value = ''
       $('key').dataset.origin = origin
-      $('modelChoice').hidden = true
+      $('modelChoice').hidden = $('certificate').hidden = true
       $('checkResult').textContent = ''
     }
     if (load && vault && origin && !$('key').value) $('key').value = vault.load(endpoint(value('base')))
@@ -90,6 +90,8 @@
 
   function check(kind, start) {
     const result = $('checkResult')
+    $('certificate').hidden = true
+    lastCheck = kind
     if (!model || !model[kind]) { result.textContent = '请在 Android App 中使用'; return }
     try {
       if (!start()) result.textContent = '上一个检查还没结束'
@@ -124,6 +126,8 @@
     // The address may have been edited while the request was out.
     if (asking !== originOf(value('base'))) return
     const result = $('checkResult')
+    $('certificate').hidden = !reply.certificate
+    $('fingerprint').textContent = reply.certificate || ''
     if (reply.kind === 'probe') result.textContent = reply.ok ?
       '连接正常 · 用时 ' + (reply.ms / 1000).toFixed(1) + ' 秒' + (reply.note ? '。' + reply.note : '') : '连接失败：' + reply.error
     else if (reply.error || !reply.items.length) result.textContent = reply.error || '列表是空的，请手动填写模型名称'
@@ -135,9 +139,15 @@
       result.textContent = '已读到 ' + models.length + ' 个模型，请在下方选择'
     }
   }
+  // Tries the same check again, which now has to pass.
+  $('trust').onclick = () => {
+    if (model.trust($('fingerprint').textContent)) $(lastCheck === 'probe' ? 'probe' : 'listModels').click()
+    else $('checkResult').textContent = '没能记下这张证书，请再测试一次连接'
+  }
   $('disconnect').onclick = () => {
     if (vault && $('remember').checked && !confirm('清除地址、模型和密钥？本机保存的密钥也会删除。')) return
     if (vault) vault.forget()
+    if (model && model.distrust) model.distrust()
     for (const id of ['base', 'model', 'key']) $(id).value = ''
     $('remember').checked = false
     showProvider()

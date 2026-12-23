@@ -5,6 +5,7 @@ import android.webkit.WebView;
 import java.io.*;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.security.cert.CertificateException;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
@@ -14,6 +15,7 @@ import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLHandshakeException;
 import javax.net.ssl.SSLPeerUnverifiedException;
@@ -26,6 +28,8 @@ final class ModelClient {
     private final WebView page;
     private final AtomicBoolean busy = new AtomicBoolean(), checking = new AtomicBoolean();
     private volatile ModelCall.Session running;
+    /** The last unknown certificate that was shown to the user, and the server it belongs to. */
+    private volatile String offered = "", offeredBy = "";
 
     ModelClient(WebView page) { this.page = page; }
 
@@ -65,6 +69,13 @@ final class ModelClient {
         return check(() -> modelsReply(endpoint, key));
     }
 
+    /** Accepts the certificate the last check found. The page passes back what the user has seen. */
+    @JavascriptInterface public boolean trust(String fingerprint) {
+        return !fingerprint.isEmpty() && fingerprint.equals(offered) && Trust.accept(URI.create(offeredBy), fingerprint);
+    }
+
+    @JavascriptInterface public void distrust() { Trust.forget(); }
+
     private interface Check { JSONObject run() throws JSONException; }
 
     private boolean check(Check task) {
@@ -73,6 +84,8 @@ final class ModelClient {
             JSONObject reply = null;
             try {
                 reply = task.run();
+                offered = reply.optString("certificate");
+                offeredBy = reply.optString("server");
             } catch (JSONException impossible) {
                 throw new IllegalStateException(impossible);
             } finally {
@@ -101,10 +114,18 @@ final class ModelClient {
             ModelCall.run(endpoint, key, body, 60000, new ModelCall.Session(), false);
         } catch (ModelError e) {
             if (e.kind != ModelError.Kind.TRUNCATED && e.kind != ModelError.Kind.EMPTY)
-                return reply.put("ok", false).put("error", e.getMessage());
+                return certificate(reply, e, endpoint).put("ok", false).put("error", e.getMessage());
             note = "连接正常。这个模型会先思考再回答，建议把输出上限调大。";
         }
         return reply.put("ok", true).put("ms", (System.nanoTime() - start) / 1000000).put("note", note);
+    }
+
+    /** Adds the certificate of a server that the user may decide to trust. */
+    private static JSONObject certificate(JSONObject reply, ModelError error, String endpoint) throws JSONException {
+        if (error.kind != ModelError.Kind.CERTIFICATE) return reply;
+        URI uri = URI.create(endpoint);
+        String shown = Trust.local(uri) ? Trust.shown(uri) : "";
+        return shown.isEmpty() ? reply : reply.put("certificate", shown).put("server", endpoint);
     }
 
     static JSONObject modelsReply(String endpoint, String key) throws JSONException {
@@ -126,7 +147,8 @@ final class ModelClient {
             for (String id : ids) if (items.length() < 500) items.put(id);
             return reply.put("items", items);
         } catch (ModelError e) {
-            return reply.put("error", e.status == 404 ? "这个服务商不提供模型列表，请手动填写模型名称" : e.getMessage());
+            return certificate(reply, e, endpoint)
+                    .put("error", e.status == 404 ? "这个服务商不提供模型列表，请手动填写模型名称" : e.getMessage());
         } catch (JSONException e) {
             return reply.put("error", "模型列表的格式不兼容，请手动填写模型名称");
         }
@@ -194,13 +216,16 @@ final class ModelClient {
     private static String exchange(URI uri, String key, String body, int timeout, int limit, ModelCall.Session session)
             throws ModelError {
         HttpURLConnection conn = null;
+        boolean plain = "http".equals(uri.getScheme());
+        String accepted = plain ? null : Trust.accepted(uri);
         try {
-            boolean plain = "http".equals(uri.getScheme());
             if (plain) for (InetAddress address : InetAddress.getAllByName(uri.getHost()))
                 if (!local(address)) throw new ModelError(ModelError.Kind.REJECTED,
                         "公网地址必须使用 https。http 只能用于局域网里的模型。");
-            // A system proxy would carry a cleartext key off the local network.
-            conn = (HttpURLConnection) (plain ? uri.toURL().openConnection(Proxy.NO_PROXY) : uri.toURL().openConnection());
+            // A system proxy would carry a cleartext key off the local network, and shows a certificate of its own.
+            conn = (HttpURLConnection) (plain || accepted != null
+                    ? uri.toURL().openConnection(Proxy.NO_PROXY) : uri.toURL().openConnection());
+            if (accepted != null) Trust.only((HttpsURLConnection) conn, accepted);
             session.live.add(conn);
             if (session.aborted) throw ModelError.cancelled();
             conn.setInstanceFollowRedirects(false);
@@ -242,9 +267,12 @@ final class ModelClient {
             }
         } catch (ModelError e) {
             throw e;
-        } catch (IOException | RuntimeException e) {
+        } catch (IOException | GeneralSecurityException | RuntimeException e) {
+            if (session.aborted) throw ModelError.cancelled();
             // Exception texts are never shown: they may repeat headers.
-            throw session.aborted ? ModelError.cancelled() : classify(e);
+            ModelError error = classify(e);
+            throw error.kind != ModelError.Kind.CERTIFICATE || accepted == null ? error
+                    : new ModelError(error.kind, "服务器的证书和你信任过的那张不一样，已停止连接。");
         } finally {
             if (conn != null) {
                 session.live.remove(conn);
@@ -262,8 +290,7 @@ final class ModelClient {
                 if (cause instanceof CertificateException) certificate = true;
                 if (cause instanceof EOFException || cause instanceof SocketException) dropped = true;
             }
-            if (certificate && !dropped) return new ModelError(ModelError.Kind.CERTIFICATE,
-                    "证书不受信任，已停止连接。如果是局域网里的模型，可以改用 http:// 地址。");
+            if (certificate && !dropped) return new ModelError(ModelError.Kind.CERTIFICATE, "证书不受信任，已停止连接。");
         }
         return new ModelError(ModelError.Kind.NETWORK, "调用失败，请检查网络和服务地址。");
     }

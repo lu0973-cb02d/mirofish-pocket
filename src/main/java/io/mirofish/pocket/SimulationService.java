@@ -9,6 +9,8 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.webkit.JavascriptInterface;
+import java.util.Map;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 /** One user-approved job per process. Never serialize credentials into an Intent. */
@@ -16,6 +18,9 @@ public final class SimulationService extends Service {
     private static final long UPDATE_MS = 2000;
     private static final String TIME_LIMIT = "安卓限制这类后台任务每天最多运行 6 小时，时间用完后推演已暂停。"
             + "已完成的步骤都保存了，打开 App 点「继续」即可接着跑。";
+    private static final String PAUSE = "pause", RESUME = "resume";
+    /** How often in a row a job may be ended by the system without getting anything done. */
+    private static final int TRIES = 3;
     private static volatile Job latest;
     private final Handler main = new Handler(Looper.getMainLooper());
     private long shown;
@@ -26,6 +31,7 @@ public final class SimulationService extends Service {
         String key, title = "";
         final Runner runner = new Runner();
         volatile boolean active = true, cleared;
+        boolean started, noted;
         // Guarded by the job: no progress update may follow the removal of the notification.
         boolean removed;
         volatile String error = "", code = "";
@@ -68,6 +74,11 @@ public final class SimulationService extends Service {
                 job.input = new JSONObject(json);
                 String action = job.input.getString("action");
                 if (!"create".equals(action) && !"step".equals(action)) throw new IllegalArgumentException();
+                JSONObject again = new JSONObject(json);
+                // The first save stores the event. Starting over must not add it a second time.
+                again.remove("injection");
+                unfinished(context).edit().clear().apply();
+                note(context, again);
                 job.key = key;
                 latest = job;
             } catch (Exception e) {
@@ -78,7 +89,7 @@ public final class SimulationService extends Service {
                 context.startForegroundService(new Intent(context, SimulationService.class));
             } catch (RuntimeException e) {
                 // Reported through the snapshot, because a plain false cannot say why.
-                end(job, refusal(e));
+                end(context, job, refusal(e));
             }
             return true;
         }
@@ -113,12 +124,14 @@ public final class SimulationService extends Service {
 
         @JavascriptInterface public void pause() {
             Job job = latest;
-            if (job != null) job.runner.pause = true;
+            if (job != null) SimulationService.pause(context, job);
         }
 
         @JavascriptInterface public void pauseAfterRound(boolean on) {
             Job job = latest;
-            if (job != null) job.runner.roundPause = on;
+            if (job == null) return;
+            job.runner.roundPause = on;
+            unfinished(context).edit().putBoolean("roundPause", on).apply();
         }
 
         @JavascriptInterface public String status() {
@@ -150,8 +163,22 @@ public final class SimulationService extends Service {
         return job != null && job.active ? job.runner.id : 0;
     }
 
+    static SharedPreferences unfinished(Context context) { return context.getSharedPreferences("unfinished", MODE_PRIVATE); }
+
+    /** Notes what to start again if Android ends the process. The key is not part of it. */
+    private static void note(Context context, JSONObject input) {
+        unfinished(context).edit().putString("input", input.toString()).putInt("tries", 0).apply();
+    }
+
+    private static void pause(Context context, Job job) {
+        job.runner.pause = true;
+        unfinished(context).edit().clear().apply();
+    }
+
+    private static boolean spent(RuntimeException e) { return String.valueOf(e.getMessage()).contains("Time limit"); }
+
     static String refusal(RuntimeException e) {
-        if (String.valueOf(e.getMessage()).contains("Time limit"))
+        if (spent(e))
             return "今天的后台运行时间（6 小时）已经用完。请让 App 停留在屏幕上，再点「继续」。";
         return "系统没有允许启动后台任务。请让 App 停留在屏幕上再点一次「继续」；"
                 + "仍然不行的话，到系统设置里把本应用的电池用量改为「不受限制」。";
@@ -159,30 +186,93 @@ public final class SimulationService extends Service {
 
     @Override public IBinder onBind(Intent intent) { return null; }
 
+    @Override public void onCreate() {
+        super.onCreate();
+        Trust.load(this);
+    }
+
     @Override public int onStartCommand(Intent intent, int flags, int id) {
         Job job = latest;
-        if (job == null || !job.active) {
+        boolean running = job != null && job.active;
+        // After ending the process Android starts the service again, without an intent.
+        String action = intent == null ? RESUME : intent.getAction();
+        if (running && PAUSE.equals(action)) {
+            pause(this, job);
+            return START_NOT_STICKY;
+        }
+        if (!running && !RESUME.equals(action)) {
             stopSelf(id);
             return START_NOT_STICKY;
         }
-        if ("pause".equals(intent.getAction())) {
-            job.runner.pause = true;
-            return START_NOT_STICKY;
-        }
+        NotificationManager manager = getSystemService(NotificationManager.class);
         try {
-            getSystemService(NotificationManager.class).createNotificationChannel(
+            manager.createNotificationChannel(
                     new NotificationChannel(Notices.RUNNING, "本机推演", NotificationManager.IMPORTANCE_LOW));
             startForeground(Notices.PROGRESS_ID, ongoing("点击查看进度，完成当前请求后可暂停"));
-            new Thread(() -> runJob(job), "pocket-simulation").start();
         } catch (RuntimeException e) {
-            finish(job, refusal(e));
+            if (running) finish(job, refusal(e));
+            else {
+                interrupted(spent(e) ? refusal(e) : "点「接着跑」继续。", !spent(e));
+                stopSelf(id);
+            }
+            return START_NOT_STICKY;
         }
-        return START_NOT_STICKY;
+        if (!running) job = revive();
+        if (job == null) {
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            stopSelf(id);
+            return START_NOT_STICKY;
+        }
+        if (!job.started) {
+            job.started = true;
+            manager.cancel(Notices.RESULT_ID);
+            Job next = job;
+            new Thread(() -> runJob(next), "pocket-simulation").start();
+        }
+        return START_STICKY;
+    }
+
+    /** The job that Android ended together with the process, ready to go on; null when it cannot without the user. */
+    private Job revive() {
+        SharedPreferences saved = unfinished(this);
+        JSONObject input = input();
+        if (input == null) return null;
+        String url = input.optString("url"), key = new Vault(this).load(url);
+        int tries = saved.getInt("tries", 0);
+        if (tries >= TRIES) interrupted("接着跑了几次都没有进展，打开 App 点「继续」再试。", false);
+        else if (key.isEmpty() && !url.startsWith("http://"))
+            interrupted("密钥没有保存在本机，打开 App 填好后点「继续」即可接着跑。", false);
+        else if (Studio.busy.compareAndSet(false, true)) {
+            saved.edit().putInt("tries", tries + 1).commit();
+            Job job = new Job();
+            job.input = input;
+            job.key = key;
+            job.runner.roundPause = saved.getBoolean("roundPause", false);
+            return latest = job;
+        }
+        return null;
+    }
+
+    private JSONObject input() {
+        try {
+            return new JSONObject(unfinished(this).getString("input", ""));
+        } catch (JSONException nothing) {
+            return null;
+        }
+    }
+
+    private void interrupted(String advice, boolean again) {
+        JSONObject input = input();
+        if (input == null) return;
+        Notices.post(this, Notices.Stop.KILLED, input.optString("title").trim(), advice, !again ? null
+                : PendingIntent.getForegroundService(this, 2, new Intent(this, SimulationService.class).setAction(RESUME),
+                        PendingIntent.FLAG_IMMUTABLE));
+        if (!again) unfinished(this).edit().clear().apply();
     }
 
     private Notification ongoing(String text) {
         PendingIntent pause = PendingIntent.getService(this, 1,
-                new Intent(this, SimulationService.class).setAction("pause"), PendingIntent.FLAG_IMMUTABLE);
+                new Intent(this, SimulationService.class).setAction(PAUSE), PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, Notices.RUNNING)
                 .setSmallIcon(R.drawable.fish).setContentTitle("正在运行本机推演").setContentText(text)
                 .setOngoing(true).setOnlyAlertOnce(true).setContentIntent(Notices.open(this))
@@ -211,7 +301,14 @@ public final class SimulationService extends Service {
         Notices.Stop reason = Notices.Stop.USER;
         runner.session.onRequest = () -> update(job);
         runner.changed = () -> {
-            job.title = runner.project.optString("title", job.title);
+            JSONObject project = runner.project;
+            job.title = project.optString("title", job.title);
+            // There is progress now, and a project to go on with.
+            if (!job.noted && !runner.pause) {
+                job.noted = true;
+                note(this, new JSONObject(Map.of("action", "step", "id", runner.id, "title", job.title,
+                        "url", project.optString("url"), "model", project.optString("model"))));
+            }
             job.revision++;
             update(job);
         };
@@ -240,7 +337,7 @@ public final class SimulationService extends Service {
                 error = reason == Notices.Stop.DONE ? null : TIME_LIMIT;
             }
             // The time limit posts its own notice at once, without waiting for this thread.
-            if (!runner.timedOut) Notices.post(this, reason, job.title, error);
+            if (!runner.timedOut) Notices.post(this, reason, job.title, error, null);
             finish(job, error);
         }
     }
@@ -255,10 +352,11 @@ public final class SimulationService extends Service {
 
     private void finish(Job job, String error) {
         remove(job);
-        end(job, error);
+        end(this, job, error);
     }
 
-    private static void end(Job job, String error) {
+    private static void end(Context context, Job job, String error) {
+        unfinished(context).edit().clear().apply();
         job.key = null;
         job.input = null;
         job.error = error == null ? "" : error;
@@ -273,7 +371,7 @@ public final class SimulationService extends Service {
             job.runner.timedOut = true;
             job.runner.pause = true;
             job.runner.session.abort();
-            Notices.post(this, Notices.Stop.SYSTEM, job.title, null);
+            Notices.post(this, Notices.Stop.SYSTEM, job.title, null, null);
             // The system allows only seconds; the worker records the result when its request ends.
             remove(job);
         } else stopSelf();

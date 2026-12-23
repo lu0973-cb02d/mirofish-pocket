@@ -12,7 +12,11 @@ android {
     }
     testOptions { unitTests {
         includeAndroidResources = true
-        all { systemProperty 'robolectric.dependency.repo.url', System.getenv('ROBOLECTRIC_REPO') ?: 'https://repo1.maven.org/maven2' }
+        all {
+            systemProperty 'robolectric.dependency.repo.url', System.getenv('ROBOLECTRIC_REPO') ?: 'https://repo1.maven.org/maven2'
+            // Android's TLS library looks into this package, which a desktop JVM keeps closed.
+            jvmArgs '--add-opens=java.base/java.net=ALL-UNNAMED'
+        }
     } }
 }
 dependencies {

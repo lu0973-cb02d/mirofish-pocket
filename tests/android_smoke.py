@@ -5,7 +5,6 @@ because the app retries, repairs and sends the requests of a round in parallel.
 `--self-test` checks that recognition without a device.
 """
 
-import base64
 import collections
 import json
 import os
@@ -148,9 +147,13 @@ def answer(key, number, context, messages):
         ids = [row["编号"] for row in context["公开记录"]]
         assert ids == ([1, 2, 4, 7, 8] if title == "高级" else list(range(1, 10))), ids
         return 200, {"sections": [{"title": n, "query": n} for n in NAMES]}, 0
-    return {"主线": main_line, "双平台": two_networks, "高级": advanced, "重启续跑": restart}[
-        title
-    ](step, name, turn, number, context, messages)
+    return {
+        "主线": main_line,
+        "双平台": two_networks,
+        "高级": advanced,
+        "重启续跑": restart,
+        "自动续跑": revive,
+    }[title](step, name, turn, number, context, messages)
 
 
 def actors():
@@ -359,6 +362,11 @@ def advanced(step, name, turn, number, context, messages):
     return 200, "查证完成", 0
 
 
+def revive(step, name, turn, number, context, messages):
+    # The process ends twice during round 2: with the instrumentation, then under the running service.
+    return restart(step, name, turn, max(1, number - 1), context, messages)
+
+
 def restart(step, name, turn, number, context, messages):
     if step == "section":
         return 200, "restart-" + name, 0
@@ -384,7 +392,7 @@ def expected():
         add("quick", "quick", turn=turn)
     for kind in ("总结", "拒绝", "追问"):
         add("quick", "quick", kind)
-    for title in ("主线", "双平台", "高级", "重启续跑"):
+    for title in ("主线", "双平台", "高级", "重启续跑", "自动续跑"):
         add(title, "actors")
         add(title, "outline")
         for name in NAMES:
@@ -395,6 +403,7 @@ def expected():
             add("双平台", "micro", name, turn)
             add("双平台", "forum", name, turn)
             add("重启续跑", "both", name, turn, 2 if turn == 2 else 1)
+            add("自动续跑", "both", name, turn, 3 if turn == 2 else 1)
         add("高级", "micro", NAMES[0], turn)
         add("高级", "forum", NAMES[1], turn)
     # Four failed attempts, then only the missing actor again.
@@ -510,6 +519,37 @@ def bystander(lines):
     return provider
 
 
+def end_and_wait(fixture, port):
+    """Ends the process under a running job, the way a system short of memory does. The job has to go on alone."""
+
+    def until(what, condition, seconds):
+        end = time.monotonic() + seconds
+        while not condition():
+            if time.monotonic() > end:
+                raise RuntimeError(f"Waited in vain for {what}")
+            time.sleep(0.5)
+
+    def asked(step, name, turn, times):
+        with fixture.lock:
+            return fixture.seen["自动续跑", step, name, turn] >= times
+
+    # Only root can start the service from outside, like the button in the notification does from within.
+    adb("root")
+    adb("wait-for-device")
+    adb("reverse", port, port)
+    adb("shell", "am", "start-foreground-service", "-a", "resume", "-n", f"{PACKAGE}/.SimulationService")
+    until("the second attempt", lambda: all(asked("both", n, 2, 2) for n in NAMES), 60)
+    first = adb("shell", "pidof", PACKAGE)
+    adb("shell", "kill", "-9", first)
+    killed = time.monotonic()
+    until("the job to go on", lambda: all(asked("both", n, 2, 3) for n in NAMES), 90)
+    print(f"went on {time.monotonic() - killed:.1f} seconds after its process was ended", flush=True)
+    assert adb("shell", "pidof", PACKAGE) != first
+    until("the last section", lambda: asked("section", NAMES[2], 0, 1), 60)
+    until("the service to stop", lambda: "SimulationService" not in adb(
+        "shell", "dumpsys", "activity", "services", PACKAGE), 30)
+
+
 def run_test(folder):
     key, cert = folder / "key", folder / "cert"
     subprocess.run(
@@ -523,9 +563,7 @@ def run_test(folder):
             "-days",
             "1",
             "-subj",
-            "/CN=127.0.0.1",
-            "-addext",
-            "subjectAltName=IP:127.0.0.1",
+            "/CN=box",
             "-keyout",
             key,
             "-out",
@@ -534,6 +572,10 @@ def run_test(folder):
         check=True,
         stderr=subprocess.PIPE,
     )
+    # As openssl prints it for whoever wants to compare.
+    fingerprint = subprocess.check_output(
+        ["openssl", "x509", "-in", cert, "-noout", "-fingerprint", "-sha256"], text=True
+    ).strip().partition("=")[2]
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(cert, key)
     with Server(("127.0.0.1", 0), Model) as server:
@@ -547,7 +589,9 @@ def run_test(folder):
         adb("reverse", port, port)
         try:
             # Every phase is a new process: what survives has been saved on the device.
-            for phase in ("main", "keep", "resume", "forgot"):
+            for phase in ("main", "keep", "resume", "forgot", "leave", "revived"):
+                if phase == "revived":
+                    end_and_wait(fixture, port)
                 adb("shell", "am", "force-stop", PACKAGE)
                 result = adb(
                     "shell",
@@ -567,8 +611,8 @@ def run_test(folder):
                     "diagnostics",
                     os.environ.get("GITHUB_ACTIONS", "false"),
                     "-e",
-                    "cert",
-                    base64.b64encode(cert.read_bytes()).decode(),
+                    "fingerprint",
+                    fingerprint,
                     f"{PACKAGE}.test/{PACKAGE}.PocketSmoke",
                     timeout=420,
                 )

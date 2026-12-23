@@ -15,7 +15,7 @@ final class Notices {
     static final int PROGRESS_ID = 1, RESULT_ID = 2;
 
     /** Why a job stopped. */
-    enum Stop { DONE, ERROR, REVIEW, ROUND, SYSTEM, USER }
+    enum Stop { DONE, ERROR, REVIEW, ROUND, SYSTEM, KILLED, USER }
 
     /** Null means that nothing should be posted. */
     static String result(Stop reason, String title, String error) {
@@ -29,6 +29,7 @@ final class Notices {
                 return name + "已停下：" + text.substring(0, end);
             case REVIEW: return name + "的角色和日程已生成，等你确认";
             case SYSTEM: return "系统时限到了，推演已暂停。打开 App 点「继续」即可接着跑";
+            case KILLED: return name + "被系统中断了，已完成的部分都保存了。" + error;
             default: return null;
         }
     }
@@ -47,13 +48,16 @@ final class Notices {
                 new Intent(context, Pocket.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE);
     }
 
-    static void post(Context context, Stop reason, String title, String error) {
+    /** With "again", the notice gets a button that goes on without opening the app. */
+    static void post(Context context, Stop reason, String title, String error, PendingIntent again) {
         String text = result(reason, title, error);
         if (text == null || Pocket.foreground) return;
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         manager.createNotificationChannel(new NotificationChannel(RESULTS, "推演结果", NotificationManager.IMPORTANCE_DEFAULT));
-        manager.notify(RESULT_ID, new Notification.Builder(context, RESULTS).setSmallIcon(R.drawable.fish)
+        Notification.Builder notice = new Notification.Builder(context, RESULTS).setSmallIcon(R.drawable.fish)
                 .setContentTitle("MiroFish Pocket").setContentText(text).setStyle(new Notification.BigTextStyle().bigText(text))
-                .setContentIntent(open(context)).setAutoCancel(true).build());
+                .setContentIntent(open(context)).setAutoCancel(true);
+        if (again != null) notice.addAction(new Notification.Action.Builder(null, "接着跑", again).build());
+        manager.notify(RESULT_ID, notice.build());
     }
 }

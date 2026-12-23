@@ -865,5 +865,15 @@
   switchMode('deep')
   pocket.connected()
   locks()
-  if (task && task.snapshot() !== '{}') monitor(true).then(state => state.error && notice(state.error), e => notice(e.message))
+  // Android may start an interrupted run again by itself, also after the page has loaded.
+  function follow(loaded) {
+    if (busy.job || task.snapshot() === '{}') return
+    if (!loaded) notice('推演在后台接着跑，可在「项目」里查看')
+    monitor(loaded).then(state => state.error && notice(state.error), e => notice(e.message))
+    if (!loaded && tab === 'projects') library()
+  }
+  if (task) {
+    follow(true)
+    setInterval(follow, 2000, false)
+  }
 })()

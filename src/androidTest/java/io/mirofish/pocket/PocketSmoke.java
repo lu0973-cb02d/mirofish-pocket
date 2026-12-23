@@ -13,15 +13,9 @@ import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.WebView;
-import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.security.KeyStore;
-import java.security.cert.CertificateFactory;
-import javax.net.ssl.HttpsURLConnection;
-import javax.net.ssl.SSLContext;
-import javax.net.ssl.TrustManagerFactory;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
@@ -91,20 +85,6 @@ public class PocketSmoke extends Instrumentation {
 
     private void connect(String address) throws Exception {
         await("type('base','" + address + "'), type('model','test'), type('key','" + options.getString("key") + "'), true");
-    }
-
-    // Only this instrumentation process trusts the ephemeral fixture certificate.
-    private void trust() throws Exception {
-        KeyStore store = KeyStore.getInstance(KeyStore.getDefaultType());
-        store.load(null);
-        byte[] pem = android.util.Base64.decode(options.getString("cert"), android.util.Base64.DEFAULT);
-        store.setCertificateEntry("fixture", CertificateFactory.getInstance("X.509")
-                .generateCertificate(new ByteArrayInputStream(pem)));
-        TrustManagerFactory trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
-        trust.init(store);
-        SSLContext tls = SSLContext.getInstance("TLS");
-        tls.init(null, trust.getTrustManagers(), null);
-        HttpsURLConnection.setDefaultSSLSocketFactory(tls.getSocketFactory());
     }
 
     boolean serviceRunning() { return SimulationService.running(); }
@@ -280,12 +260,14 @@ public class PocketSmoke extends Instrumentation {
         await("el('progress').textContent.includes('调用失败') && !el('start').disabled");
         connect(base);
         await("el('probe').click(), true");
-        await("el('checkResult').textContent.includes('证书不受信任')");
-        trust();
+        await("el('checkResult').textContent.includes('证书不受信任') && el('trust').offsetParent"
+                + " && el('fingerprint').textContent==='" + options.getString("fingerprint") + "'");
+        await("!PocketModel.trust('00:11') && !PocketModel.trust('')");
+        await("el('trust').click(), true");
+        await("el('checkResult').textContent.includes('连接正常') && !el('trust').offsetParent");
         await("type('model','redirect'), el('probe').click(), true");
         await("el('checkResult').textContent.includes('HTTP 302')");
-        await("type('model','test'), el('probe').click(), true");
-        await("el('checkResult').textContent.includes('连接正常')");
+        await("type('model','test'), true");
         await("el('listModels').click(), true");
         await("!el('modelChoice').hidden && el('modelPick').options.length===3");
         await("type('modelPick','test2'), el('model').value==='test2'");
@@ -398,10 +380,9 @@ public class PocketSmoke extends Instrumentation {
     }
 
     /** Ends while round 2 is waiting for the model; finishing the instrumentation kills the process. */
-    private void leaveRunning() throws Exception {
-        trust();
+    private void leaveRunning(String title) throws Exception {
         connect(base);
-        newProject("重启续跑", 1, 0);
+        newProject(title, 1, 0);
         await(DEFAULT_MATERIAL + "el('remember').checked || el('remember').click(), true");
         long written = System.nanoTime();
         await("el('launch').click(), true");
@@ -428,7 +409,6 @@ public class PocketSmoke extends Instrumentation {
     }
 
     private void resumeAfterRestart() throws Exception {
-        trust();
         await("el('key').value==='" + options.getString("key") + "' && el('remember').checked && el('model').value==='test'");
         await("document.querySelector('[data-tab=projects]').click(), true");
         await("el('library').textContent.includes('重启续跑') && el('library').textContent.includes('已暂停 · 1/3 轮')");
@@ -454,6 +434,15 @@ public class PocketSmoke extends Instrumentation {
         noPlainKey(getTargetContext().getDataDir());
     }
 
+    /** By now the job has been ended by the system, started again and finished without the app being opened. */
+    private void checkRevived() throws Exception {
+        await("document.querySelector('[data-tab=projects]').click(), true");
+        await("el('library').textContent.includes('自动续跑') && !el('library').textContent.includes('已暂停')");
+        await("el('library').querySelector('button').click(), true");
+        await("el('result').textContent.includes('restart-运营方') && el('events').children.length===9 && !el('remove').disabled");
+        if (!SimulationService.unfinished(getTargetContext()).getAll().isEmpty()) throw new AssertionError("Still marked as unfinished");
+    }
+
     String run(String phase) throws Exception {
         // The process under test retries quickly; the counts stay those of a release build.
         ModelCall.delays = new long[]{200, 200, 200};
@@ -473,9 +462,11 @@ public class PocketSmoke extends Instrumentation {
                 checkAdvanced();
                 return "button samples=" + visible;
             }
-            case "keep": leaveRunning(); break;
+            case "keep": leaveRunning("重启续跑"); break;
             case "resume": resumeAfterRestart(); break;
             case "forgot": checkForgotten(); break;
+            case "leave": leaveRunning("自动续跑"); break;
+            case "revived": checkRevived(); break;
             default: throw new AssertionError("Unknown phase " + phase);
         }
         return "";
