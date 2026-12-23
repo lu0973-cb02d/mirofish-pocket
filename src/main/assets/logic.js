@@ -188,10 +188,21 @@ function basisNote(p) {
   const s = p.sampling
   const parts = [s ? '共 ' + s.total + ' 条公开记录，规划提纲时参考了其中 ' + s.used + ' 条' : '当前共 ' + p.events.length + ' 条记录']
   const switches = (p.modelLog || []).slice(1).filter(e => e.from > 0 || e.sections > 0).length
-  if (switches) parts.push('中途换过 ' + switches + ' 次模型，换过之后的记录都标了所用的模型')
+  if (switches) parts.push('中途换过 ' + switches + ' 次模型，没有标明模型的内容出自最初的 ' + p.modelLog[0].model)
   const fixed = p.events.filter(e => e.fixed).length
   if (fixed) parts.push(fixed + ' 条记录的模型回答经过自动修正')
   return '依据说明：' + parts.join('；') + '。'
+}
+
+const by = item => item.model ? '（模型 ' + item.model + '）' : ''
+// The sections written so far.
+const sectionsText = p => (p.sections || []).map(s => s.title + by(s) + '\n\n' + s.text).join('\n\n')
+
+// What was typed for this project but never sent, given what the project already holds.
+function unsent(typed, p) {
+  const has = { query: p.interviews.map(t => t.question), news: p.news.map(n => n.text) }
+  const keep = id => typed.id === p.id && typed[id] && !has[id].includes(typed[id]) ? typed[id] : ''
+  return { query: keep('query'), news: keep('news') }
 }
 
 function projectMarkdown(p) {
@@ -200,7 +211,7 @@ function projectMarkdown(p) {
   const lines = ['# ' + p.title]
   if (!p.report) lines.push('> 报告还没写完。当前进度：已完成 ' + Math.floor(p.events.length / p.size) + '/' + p.rounds +
     ' 轮，' + p.events.length + ' 条记录，报告写了 ' + sections.length + ' 节。')
-  const report = p.report || sections.map(s => s.title + '\n\n' + s.text).join('\n\n')
+  const report = p.report || sectionsText(p)
   if (report) lines.push('## 报告', report)
   lines.push('## 角色关系')
   p.actors.forEach(a => lines.push(a.name + ' · ' + a.goal + (a.target ? ' · ' + a.relation + ' → ' + a.target : '')))
@@ -219,11 +230,11 @@ function projectMarkdown(p) {
   p.news.forEach(n => lines.push('第 ' + n.round + ' 轮新增事件：' + n.text))
   p.events.forEach((e, i) => !(e.microIdle && e.forumIdle) && lines.push('#' + (i + 1) + ' 第 ' + e.round + ' 轮 · ' + name(e.actor) +
     (e.model ? ' · 模型 ' + e.model : '') + '\n\n' + e.action + '\n\n论坛' + (e.reply ? '回复 #' + e.reply : '发帖') + '：' + e.forum))
-  p.interviews.forEach(t => lines.push('## ' + name(t.actor) + ' · ' + t.question + (t.model ? '（模型 ' + t.model + '）' : ''), t.answer))
+  p.interviews.forEach(t => lines.push('## ' + name(t.actor) + ' · ' + t.question + by(t), t.answer))
   if (!report.includes('依据说明')) lines.push(basisNote(p))
   return lines.join('\n\n')
 }
 
 if (typeof module !== 'undefined') module.exports = { PROVIDERS, localHost, endpoint, originOf, keyFor, readStore, writeStore,
   DRAFT, saveDraft, restoreDraft, busy, locks, applyLocks, pageFor, changed, keepState, preparation, pendingCount, progressText,
-  idleText, listLine, switchQuestion, basisNote, projectMarkdown }
+  idleText, listLine, switchQuestion, basisNote, sectionsText, unsent, projectMarkdown }

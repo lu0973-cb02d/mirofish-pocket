@@ -137,6 +137,10 @@
     $(id).addEventListener('input', () => keep([id]))
     $(id).addEventListener('change', () => keep([id]))
   }
+  // Questions and events that were not sent yet come back with the project they were typed for.
+  const TYPED = ['query', 'news']
+  const remember = () => writeStore(localStorage, 'typed', { id: project.id, query: value('query'), news: value('news') })
+  for (const id of TYPED) $(id).addEventListener('input', remember)
   $('material').oninput = lengthLabel
   $('example').onclick = () => {
     const clear = value('material') === $('material').defaultValue
@@ -501,8 +505,7 @@
     put('stats', '论坛回复 ' + p.events.filter(e => e.reply).length + '　转发与引用 ' +
       p.events.filter(e => ['repost', 'quote'].includes(e.type)).length + '　外部事件 ' + p.news.length)
     put('basis', p.sampling ? '依据：' + p.sampling.total + ' 条记录中抽取 ' + p.sampling.used + ' 条' : '')
-    const partial = (p.sections || []).map(s => s.title + '\n' + s.text).join('\n\n')
-    put('result', p.report || partial || '全部角色完成行动后，将生成三节报告。')
+    put('result', p.report || sectionsText(p) || '全部角色完成行动后，将生成三节报告。')
     if (changed(drawn, 'outline', [p.plan, (p.sections || []).length, trace.length])) keepState($('outline'), () => outline(p))
     if (changed(drawn, 'graph', [p.events.length, p.actors, (p.graph || []).length, p.ontology, p.indexed, !running && !p.pending])) {
       keepState($('graph'), () => graph(p))
@@ -562,7 +565,9 @@
     drawn = {}
     page = selected = 0
     viewChosen = false
-    for (const id of ['query', 'search', 'news']) $(id).value = ''
+    $('search').value = ''
+    const typed = unsent(readStore(localStorage, 'typed'), project)
+    for (const id of TYPED) $(id).value = typed[id]
     for (const id of ['graph', 'events', 'outline', 'talks', 'agentLog']) $(id).textContent = ''
     $('person').options.length = 0
     for (let i = -1; i < project.size; i++) $('person').add(new Option(person(project, i), i))
@@ -650,7 +655,10 @@
               }
             } else if (live(project)) {
               project = job
-              if (job.news.some(n => n.text === value('news'))) $('news').value = ''
+              if (job.news.some(n => n.text === value('news'))) {
+                $('news').value = ''
+                remember()
+              }
               if (tab === 'workspace') {
                 render()
                 if (!viewChosen && !preparation(job) && job.events.length === job.size * job.rounds) showView('analysis')
@@ -734,7 +742,10 @@
           update(await native('interview', Object.assign({ id, actor, investigate, question: asked }, settings), key))
           if (viewing(id)) render()
         }
-        if (viewing(id)) $('query').value = ''
+        if (viewing(id)) {
+          $('query').value = ''
+          remember()
+        }
       })
       if (failed && failed.code === 'model_changed') await modelChanged(id, settings, () => execute(action))
       return
@@ -781,7 +792,10 @@
     const failed = await working(async () => {
       if (question) await switchTo(id, settings)
       const result = await native('optimize', Object.assign({ id, question: asked }, settings, pocket.limits()), key)
-      if (viewing(id) && confirm('使用建议问题？\n\n' + result.question)) $('query').value = result.question
+      if (viewing(id) && confirm('使用建议问题？\n\n' + result.question)) {
+        $('query').value = result.question
+        remember()
+      }
     })
     if (failed && failed.code === 'model_changed') await modelChanged(id, settings, optimize)
   }
@@ -833,6 +847,7 @@
     const id = project.id
     const failed = await working(async () => {
       await native('delete', { id })
+      if (readStore(localStorage, 'typed').id === id) localStorage.removeItem('typed')
     })
     if (failed) return
     if (viewing(id)) {

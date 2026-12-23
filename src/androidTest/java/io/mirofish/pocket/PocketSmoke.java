@@ -434,9 +434,12 @@ public class PocketSmoke extends Instrumentation {
         await("el('library').textContent.includes('重启续跑') && el('library').textContent.includes('已暂停 · 1/3 轮')");
         await("el('library').querySelector('button').click(), true");
         await("!el('workspace').hidden && el('events').children.length===3 && !el('resume').disabled");
+        await("type('query','还没问出口'), true");
+        Thread.sleep(500);
         await("el('resume').click(), true");
         losePage();
-        await("el('result').textContent.includes('restart-运营方') && el('events').children.length===9 && !el('remove').disabled", 60);
+        await("el('result').textContent.includes('restart-运营方') && el('events').children.length===9 && !el('remove').disabled"
+                + " && el('query').value==='还没问出口'", 60);
         // Unchecking deletes what was saved, and a key typed afterwards stays in memory only.
         await("el('remember').click(), type('key','" + options.getString("key") + "'), !el('remember').checked");
         if (savedKeys() != 0) throw new AssertionError("Key was not deleted");

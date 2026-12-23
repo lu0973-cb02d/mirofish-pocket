@@ -2,8 +2,11 @@ package io.mirofish.pocket;
 
 import static org.junit.Assert.*;
 
+import android.app.Activity;
 import android.app.NotificationManager;
 import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
@@ -13,6 +16,7 @@ import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
@@ -26,6 +30,10 @@ import org.robolectric.shadows.ShadowSystemClock;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 34)
 public class PlatformTest {
+    @Before public void startFresh() {
+        Pocket.rebuilt = -Pocket.STEADY;
+    }
+
     private static Vault.Keys memory() throws Exception {
         KeyGenerator generator = KeyGenerator.getInstance("AES");
         generator.init(256);
@@ -106,6 +114,26 @@ public class PlatformTest {
         assertTrue(Shadows.shadowOf(page).getWebViewClient().onRenderProcessGone(page, null));
         assertNull(page(app.getWindow().getDecorView()));
         Shadows.shadowOf(Looper.getMainLooper()).idle();
+    }
+
+    @Test public void aFileChosenWhileThePageWasLostReachesTheNextOne() throws Exception {
+        ActivityController<Pocket> controller = Robolectric.buildActivity(Pocket.class).setup();
+        Pocket first = controller.get();
+        Uri file = Uri.parse("content://files/1");
+        Shadows.shadowOf(first.getContentResolver()).registerInputStream(file,
+                new java.io.ByteArrayInputStream("新的资料".getBytes("UTF-8")));
+        controller.pause();
+        lose(first);
+        first.onActivityResult(Documents.READ, Activity.RESULT_OK, new Intent().setData(file));
+        for (Thread thread : Thread.getAllStackTraces().keySet()) if (thread.getName().equals("pocket-files")) thread.join();
+        controller.resume();
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        WebView page = page(controller.get().getWindow().getDecorView());
+        assertNotSame(first, controller.get());
+        assertNull(Shadows.shadowOf(page).getLastEvaluatedJavascript());
+        Shadows.shadowOf(page).getWebViewClient().onPageFinished(page, "");
+        assertEquals("window.documentReply(\"新的资料\",\"已导入 1 份资料\")", Shadows.shadowOf(page).getLastEvaluatedJavascript());
+        Pocket.foreground = false;
     }
 
     @Test public void aLostPageIsBuiltAgain() {

@@ -642,6 +642,8 @@ public class FlowTest {
         assertEquals("n", events.getJSONObject(5).getString("model"));
         assertEquals("n", done.getJSONArray("sections").getJSONObject(0).getString("model"));
         assertEquals("n", done.getJSONArray("interviews").getJSONObject(0).getString("model"));
+        assertEquals(4, done.getString("report").split("（模型 n）", -1).length);
+        assertTrue(done.getString("report").contains("换过 1 次模型，没有标明模型的内容出自最初的 m。"));
     }
 
     @Test public void aTurnAnsweredByTwoModelsNamesBoth() throws Exception {

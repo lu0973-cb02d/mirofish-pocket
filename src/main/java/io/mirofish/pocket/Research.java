@@ -144,7 +144,8 @@ final class Research {
             if (entry.optInt("from") > 0 || entry.optInt("sections") > 0) switches++;
         }
         for (int i = 0; i < events.length(); i++) if (events.getJSONObject(i).has("fixed")) fixed++;
-        if (switches > 0) note.append("本项目中途换过 ").append(switches).append(" 次模型。");
+        if (switches > 0) note.append("本项目中途换过 ").append(switches).append(" 次模型，没有标明模型的内容出自最初的 ")
+                .append(log.getJSONObject(0).getString("model")).append("。");
         if (fixed > 0) note.append("其中 ").append(fixed).append(" 条记录的模型回答经过自动修正。");
         return note.toString();
     }
@@ -199,7 +200,9 @@ final class Research {
             StringBuilder report = new StringBuilder();
             for (int i = 0; i < sections.length(); i++) {
                 JSONObject part = sections.getJSONObject(i);
-                report.append(part.getString("title")).append("\n\n").append(part.getString("text")).append("\n\n");
+                report.append(part.getString("title"));
+                if (part.has("model")) report.append("（模型 ").append(part.getString("model")).append("）");
+                report.append("\n\n").append(part.getString("text")).append("\n\n");
                 if (part.has("sourceNote")) report.append(part.getString("sourceNote")).append("\n\n");
             }
             project.put("report", report.append(basis(project)).toString());

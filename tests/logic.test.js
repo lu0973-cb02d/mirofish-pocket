@@ -139,13 +139,23 @@ test('an unfinished project exports what exists and says how far it got', () => 
   const text = logic.projectMarkdown(data)
   assert.match(text, /报告还没写完。当前进度：已完成 1\/3 轮，2 条记录/)
   assert.match(text, /依据说明：当前共 2 条记录；1 条记录的模型回答经过自动修正。$/)
-  const switched = logic.projectMarkdown({ ...data, modelLog: [{ from: 0 }, { from: 2 }],
+  const switched = logic.projectMarkdown({ ...data, modelLog: [{ from: 0, model: 'm' }, { from: 2, model: 'n' }],
+    sections: [{ title: '转折', text: '正文一' }, { title: '传播', text: '正文二', model: 'n' }],
     events: [data.events[0], { ...data.events[1], model: 'n' }],
     interviews: [{ actor: 0, question: '为什么', answer: '因为', model: 'n' }] })
   assert.match(switched, /#1 第 \d+ 轮 · [^\n]*[^n]\n\n[^]*#2 第 \d+ 轮 · [^\n]* · 模型 n\n/)
   assert.match(switched, /为什么（模型 n）\n\n因为/)
-  assert.match(switched, /中途换过 1 次模型，换过之后的记录都标了所用的模型/)
+  assert.match(switched, /## 报告\n\n转折\n\n正文一\n\n传播（模型 n）\n\n正文二\n\n/)
+  assert.match(switched, /中途换过 1 次模型，没有标明模型的内容出自最初的 m/)
   const done = logic.projectMarkdown({ ...data, report: '结论\n\n依据说明：已写。', sampling: { total: 2, used: 2 } })
   assert.equal(done.split('依据说明').length, 2)
   assert.doesNotMatch(done, /还没写完/)
+})
+
+test('what was typed but not sent comes back for the same project only', () => {
+  const p = { id: 7, interviews: [{ question: '问过的' }], news: [{ text: '用过的' }] }
+  assert.deepEqual(logic.unsent({ id: 7, query: '没问的', news: '没用的' }, p), { query: '没问的', news: '没用的' })
+  assert.deepEqual(logic.unsent({ id: 7, query: '问过的', news: '用过的' }, p), { query: '', news: '' })
+  assert.deepEqual(logic.unsent({ id: 8, query: '没问的', news: '没用的' }, p), { query: '', news: '' })
+  assert.deepEqual(logic.unsent({}, p), { query: '', news: '' })
 })

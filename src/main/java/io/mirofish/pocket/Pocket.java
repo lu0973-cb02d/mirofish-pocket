@@ -9,8 +9,8 @@ import android.webkit.*;
 import android.widget.FrameLayout;
 
 public class Pocket extends Activity {
-    private static final long STEADY = 10000;
-    private static long rebuilt = -STEADY;
+    static final long STEADY = 10000;
+    static long rebuilt = -STEADY;
     private Documents documents;
     private WebView page;
     /** The page is gone and has to be built again once the user is back. */
@@ -48,6 +48,10 @@ public class Pocket extends Activity {
         page.evaluateJavascript("typeof window.pocketBack === 'function' && window.pocketBack()", result -> {
             if (!"true".equals(result)) finish();
         });
+    }
+
+    @Override public Object onRetainNonConfigurationInstance() {
+        return documents;
     }
 
     @Override protected void onActivityResult(int request, int result, android.content.Intent data) {
@@ -90,7 +94,9 @@ public class Pocket extends Activity {
         page.addJavascriptInterface(new Studio(page), "PocketStudio");
         page.addJavascriptInterface(new SimulationService.Control(this), "PocketTask");
         page.addJavascriptInterface(new Vault(getApplicationContext()), "PocketVault");
-        documents = new Documents(this, page);
+        documents = (Documents) getLastNonConfigurationInstance();
+        if (documents == null) documents = new Documents();
+        documents.attach(this, page);
         page.addJavascriptInterface(documents, "PocketFiles");
         page.setWebChromeClient(new WebChromeClient());
         page.setWebViewClient(new WebViewClient() {
@@ -98,8 +104,13 @@ public class Pocket extends Activity {
                 return true;
             }
 
+            @Override public void onPageFinished(WebView view, String url) {
+                documents.ready(view, true);
+            }
+
             /** The system ends the page's own process when memory is short. Unhandled, that ends the simulation too. */
             @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                documents.ready(view, false);
                 frame.removeView(page);
                 page.destroy();
                 lost = true;

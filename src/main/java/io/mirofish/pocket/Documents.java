@@ -5,6 +5,8 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader;
@@ -16,17 +18,30 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import org.json.JSONObject;
 
 final class Documents {
     static final int READ = 101, WRITE = 102;
-    private final Activity owner;
-    private final WebView page;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ArrayDeque<String> replies = new ArrayDeque<>();
+    private volatile Activity owner;
+    private WebView page;
+    private boolean ready;
     private String export;
 
-    Documents(Activity owner, WebView page) {
+    /** One object serves every page the activity builds, so a file that is still being read reaches the next one. */
+    void attach(Activity owner, WebView page) {
         this.owner = owner;
         this.page = page;
+        ready = false;
+    }
+
+    /** Replies wait while there is no page that could take them. */
+    void ready(WebView from, boolean now) {
+        if (from != page) return;
+        ready = now;
+        while (ready && !replies.isEmpty()) page.evaluateJavascript(replies.poll(), null);
     }
 
     @JavascriptInterface public void pick() {
@@ -116,7 +131,10 @@ final class Documents {
 
     private void notifyPage(String text, String message) {
         String js = "window.documentReply(" + JSONObject.quote(text) + "," + JSONObject.quote(message) + ")";
-        page.post(() -> page.evaluateJavascript(js, null));
+        main.post(() -> {
+            replies.add(js);
+            ready(page, ready);
+        });
     }
 
     private String read(Uri uri) throws Exception {
