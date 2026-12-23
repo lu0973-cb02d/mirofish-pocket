@@ -64,6 +64,17 @@ jobs:
             build/outputs/apk/debug/MiroFishPocket-debug.apk
             build/outputs/apk/debug/SHA256SUMS.txt
           if-no-files-found: error
+          overwrite: true   # when the checks are run again
+      - name: Build the release package, not signed yet
+        if: github.ref == 'refs/heads/main' && matrix.api == 33
+        run: bash gradlew assembleRelease
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main' && matrix.api == 33
+        with:
+          name: MiroFishPocket-unsigned
+          path: build/outputs/apk/release/MiroFishPocket-release-unsigned.apk
+          if-no-files-found: error
+          overwrite: true
       - name: Check the Android UI on a disposable emulator
         if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || inputs.emulator
         timeout-minutes: 15

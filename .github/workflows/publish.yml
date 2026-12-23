@@ -28,34 +28,42 @@ jobs:
         run: |
           git init --object-format=sha256 .
           git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
-          git fetch --depth=1 --no-tags origin "$GITHUB_REF"
+          git fetch --depth=1 --no-tags origin "$GITHUB_SHA"
           test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
           git checkout --detach FETCH_HEAD
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - name: Verify signed binary and publish release
+      - name: Get the package built by the checks above
+        uses: actions/download-artifact@v4
+        with:
+          name: MiroFishPocket-unsigned
+      # The key is also in .mirofish-pocket on the owner's computer. Whoever has 0.4.1 or later can only update with this key.
+      - name: Sign, verify and publish
         env:
           GH_TOKEN: ${{ github.token }}
+          KEYSTORE: ${{ secrets.POCKET_KEYSTORE }}
+          KEYSTORE_PASSWORD: ${{ secrets.POCKET_KEYSTORE_PASSWORD }}
         run: |
           set -euo pipefail
           version=$(jq -er .version release-notes/current.json)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           grep -Fq "versionName '$version'" build.gradle
-          blob=$(jq -er .blob release-notes/current.json)
-          checksum=$(jq -er .sha256 release-notes/current.json)
-          [[ "$blob" =~ ^[a-f0-9]{64}$ && "$checksum" =~ ^[a-f0-9]{64}$ ]]
+          test -f "release-notes/v$version.md"
           apk="MiroFishPocket-$version.apk"
-          gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/git/blobs/$blob" > "$apk"
-          printf '%s  %s\n' "$checksum" "$apk" > SHA256SUMS.txt
-          sha256sum --check SHA256SUMS.txt
           tools="$ANDROID_HOME/build-tools/36.0.0"
           if [[ ! -x "$tools/apksigner" ]]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"
           fi
+          key="$RUNNER_TEMP/release.jks"
+          trap 'rm -f "$key"' EXIT
+          base64 --decode <<< "$KEYSTORE" > "$key"
+          "$tools/apksigner" sign --ks "$key" --ks-key-alias pocket --ks-pass env:KEYSTORE_PASSWORD \
+            --v4-signing-enabled false --out "$apk" MiroFishPocket-release-unsigned.apk
+          sha256sum "$apk" | tee SHA256SUMS.txt
           "$tools/apksigner" verify --verbose --print-certs "$apk" | tee signer.txt
-          grep -Fx 'Signer #1 certificate SHA-256 digest: b7e252626f8b96a05690a46db63b91e1e4c398bcac6589137978c76e8e8034dd' signer.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 57aa4b2e43e26872d89c42f6c7964dd257de1e9b6a543e9038c2f867ed2baf00' signer.txt
           "$tools/aapt" dump badging "$apk" > package.txt
           grep -F "package: name='io.mirofish.pocket'" package.txt
           grep -F "versionName='$version'" package.txt
