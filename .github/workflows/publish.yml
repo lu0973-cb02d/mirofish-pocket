@@ -5,13 +5,23 @@ on:
     paths: ['release-notes/*.json']
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: pocket-publish
   cancel-in-progress: false
 jobs:
-  publish:
+  verify:
     if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/android.yml
+    with:
+      emulator: true
+  publish:
+    needs: verify
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
       - name: Fetch the source for this release

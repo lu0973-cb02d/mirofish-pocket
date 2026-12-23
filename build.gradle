@@ -10,5 +10,13 @@ android {
         versionName '0.4.1-preview'
         testInstrumentationRunner "io.mirofish.pocket.PocketSmoke"
     }
+    testOptions { unitTests {
+        includeAndroidResources = true
+        all { systemProperty 'robolectric.dependency.repo.url', System.getenv('ROBOLECTRIC_REPO') ?: 'https://repo1.maven.org/maven2' }
+    } }
 }
-dependencies { implementation 'com.tom-roush:pdfbox-android:2.0.27.0' }
+dependencies {
+    implementation 'com.tom-roush:pdfbox-android:2.0.27.0'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.14.1'
+}

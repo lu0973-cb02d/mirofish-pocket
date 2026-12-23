@@ -180,63 +180,127 @@ final class Social {
         return data;
     }
 
-    void forum(JSONObject answer, JSONObject event) throws JSONException {
-        String type = answer.optString("forumType", "post");
-        int ref = answer.optInt("forumRef");
-        JSONObject post = new JSONObject().put("reply", answer.optInt("reply"));
-        JSONObject decision = new JSONObject().put("vote", answer.optInt("vote"));
-        switch (type) {
-            case "follow": case "mute": case "unfollow": case "unmute":
-                decision.put("type", type).put("ref", ref);
+    /** Micro-blog action: sets action, type and ref, turning anything impossible into "pass". */
+    void micro(JSONObject answer, JSONObject event, JSONArray fixed) throws JSONException {
+        String action = Repair.text(answer, "action", 300, "动态", fixed);
+        String raw = answer.optString("type").trim(), type = Repair.type(raw);
+        if (raw.isEmpty()) {
+            type = action.isEmpty() ? "pass" : "post";
+            fixed.put(action.isEmpty() ? "缺少动作类型，按不行动处理" : "缺少动作类型，按发帖处理");
+        } else if (type == null || !type.matches("post|pass|like|repost|quote|follow|mute|unfollow|unmute")) {
+            fixed.put("无法识别的动作类型「" + Repair.cut(raw, 20) + "」，按不行动处理");
+            type = "pass";
+            action = "";
+        }
+        int ref = type.equals("post") || type.equals("pass") ? 0 : Repair.number(answer, "ref", "引用编号", fixed);
+        if (!type.equals("post") && !type.equals("pass")) {
+            String problem = type.startsWith("un") ? inactive(type, ref) : unseen(ref);
+            if (problem != null) {
+                fixed.put(problem + "，按不行动处理");
+                type = "pass";
+                ref = 0;
+                action = "";
+            }
+        }
+        if (action.isEmpty() && (type.equals("post") || type.equals("quote"))) {
+            fixed.put("缺少正文，按不发言处理");
+            type = "pass";
+            ref = 0;
+        }
+        event.put("action", action).put("recalled", recalled).put("ref", ref).put("type", type).put("vote", 0);
+    }
+
+    private String unseen(int ref) throws JSONException {
+        if (!visible.contains(ref)) return "引用了看不到的记录 #" + ref;
+        return events.getJSONObject(ref - 1).getInt("actor") == viewer ? "引用了自己的记录 #" + ref : null;
+    }
+
+    private String inactive(String type, int ref) throws JSONException {
+        if (ref >= 1 && ref <= limit) {
+            JSONObject link = connections.get(events.getJSONObject(ref - 1).getInt("actor"));
+            if (link != null && link.getInt("ref") == ref && type.equals("un" + link.getString("type"))) return null;
+        }
+        return "没有可撤销的关注或静音 #" + ref;
+    }
+
+    private int vote(JSONObject answer, JSONArray fixed) {
+        int vote = Repair.number(answer, "vote", "投票值", fixed);
+        if (vote >= -1 && vote <= 1) return vote;
+        vote = Math.max(-1, Math.min(1, vote));
+        fixed.put("投票值超出范围，已改为 " + vote);
+        return vote;
+    }
+
+    /** One answer covering both networks. */
+    void both(JSONObject answer, JSONObject event, JSONArray fixed) throws JSONException {
+        micro(answer, event, fixed);
+        String forum = Repair.text(answer, "forum", 300, "论坛正文", fixed);
+        int reply = Repair.number(answer, "reply", "回复编号", fixed), vote = vote(answer, fixed);
+        String problem = reply == 0 ? null : unseen(reply);
+        if (problem != null) {
+            fixed.put(problem + "，按不行动处理");
+            forum = "";
+            reply = vote = 0;
+        } else {
+            if (vote != 0 && reply == 0) {
+                fixed.put("没有目标的投票已归零");
+                vote = 0;
+            }
+            if (forum.isEmpty() && vote == 0) {
+                fixed.put("论坛缺少正文，按不发言处理");
+                reply = 0;
+            }
+        }
+        event.put("forum", forum).put("reply", reply).put("vote", vote);
+    }
+
+    void forum(JSONObject answer, JSONObject event, JSONArray fixed) throws JSONException {
+        String content = Repair.text(answer, "forum", 300, "论坛正文", fixed);
+        String raw = answer.optString("forumType").trim(), type = Repair.type(raw), problem = null;
+        if (raw.isEmpty()) {
+            type = content.isEmpty() ? "pass" : "post";
+            fixed.put(content.isEmpty() ? "缺少论坛动作，按不行动处理" : "缺少论坛动作，按发帖处理");
+        } else if (type == null || type.equals("like") || type.equals("repost") || type.equals("quote")) {
+            problem = "无法识别的论坛动作「" + Repair.cut(raw, 20) + "」";
+            type = "pass";
+        }
+        int reply = Repair.number(answer, "reply", "回复编号", fixed), vote = vote(answer, fixed), ref = 0;
+        String query = "";
+        if (problem == null && reply != 0) problem = unseen(reply);
+        if (problem == null) switch (type) {
+            case "follow": case "mute":
+                ref = Repair.number(answer, "forumRef", "引用编号", fixed);
+                problem = unseen(ref);
+                break;
+            case "unfollow": case "unmute":
+                ref = Repair.number(answer, "forumRef", "引用编号", fixed);
+                problem = inactive(type, ref);
                 break;
             case "user": case "search":
-                event.put("search", Studio.text(answer, "query", 48));
+                query = Repair.text(answer, "query", 48, "检索词", fixed);
+                if (query.isEmpty()) problem = "缺少检索词";
                 break;
-            case "pass": case "trend": case "refresh": case "post": case "comment": case "vote":
+            case "comment": case "vote":
+                if (reply == 0) problem = "评论或投票没有目标";
+                else if (type.equals("comment") && content.isEmpty()) problem = "缺少正文";
                 break;
-            default: throw new JSONException("forum type");
-        }
-        if ((type.equals("comment") || type.equals("vote")) && post.getInt("reply") == 0) throw new JSONException("no target");
-        validate(decision, post);
-        String content = type.equals("post") || type.equals("comment") ? Studio.text(answer, "forum", 300) : "";
-        event.put("forumIdle", false).put("forumType", type).put("forumRef", post.getInt("ref"))
-                .put("forum", content).put("reply", post.getInt("reply")).put("vote", post.getInt("vote"))
-                .put("forumRecalled", post.getJSONArray("recalled"));
-    }
-
-    void record(JSONObject response, JSONObject event) throws JSONException {
-        validate(response, event);
-        events.put(event);
-    }
-
-    void validate(JSONObject response, JSONObject event) throws JSONException {
-        String type = response.optString("type", "post");
-        int ref = response.optInt("ref"), reply = event.getInt("reply"), vote = response.optInt("vote");
-        if (reply != 0 && !visible.contains(reply)) throw new JSONException("unknown reply");
-        if (vote < -1 || vote > 1 || (vote != 0 && reply == 0)) throw new JSONException("vote");
-        switch (type) {
             case "post":
-            case "pass":
-                ref = 0;
-                break;
-            case "unfollow":
-            case "unmute":
-                if (ref < 1 || ref > limit) throw new JSONException("link reference");
-                JSONObject link = connections.get(events.getJSONObject(ref - 1).getInt("actor"));
-                if (link == null || link.getInt("ref") != ref || !type.equals("un" + link.getString("type")))
-                    throw new JSONException("inactive connection");
-                break;
-            case "follow":
-            case "mute":
-            case "like":
-            case "quote":
-            case "repost":
-                if (!visible.contains(ref) || events.getJSONObject(ref - 1).getInt("actor") == viewer)
-                    throw new JSONException("unknown reference");
+                if (content.isEmpty()) problem = "缺少正文";
                 break;
             default:
-                throw new JSONException("type");
         }
-        event.put("recalled", recalled).put("ref", ref).put("type", type).put("vote", vote);
+        if (problem != null) {
+            fixed.put(problem + "，按不行动处理");
+            type = "pass";
+            reply = vote = ref = 0;
+        }
+        if (vote != 0 && reply == 0) {
+            fixed.put("没有目标的投票已归零");
+            vote = 0;
+        }
+        if (!query.isEmpty()) event.put("search", query);
+        event.put("forumIdle", false).put("forumType", type).put("forumRef", ref)
+                .put("forum", type.equals("post") || type.equals("comment") ? content : "")
+                .put("reply", reply).put("vote", vote).put("forumRecalled", recalled);
     }
 }

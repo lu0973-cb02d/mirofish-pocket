@@ -10,6 +10,18 @@ import android.widget.FrameLayout;
 public class Pocket extends Activity {
     private Documents documents;
     private WebView page;
+    /** Whether the user can see the app, which decides if a result needs a notification. */
+    static volatile boolean foreground;
+
+    @Override protected void onResume() {
+        super.onResume();
+        foreground = true;
+    }
+
+    @Override protected void onPause() {
+        foreground = false;
+        super.onPause();
+    }
 
     // Legacy back events on API 26–32. Newer Android uses the dispatcher below.
     @android.annotation.SuppressLint("GestureBackNavigation")
@@ -62,6 +74,7 @@ public class Pocket extends Activity {
         page.addJavascriptInterface(new ModelClient(page), "PocketModel");
         page.addJavascriptInterface(new Studio(page), "PocketStudio");
         page.addJavascriptInterface(new SimulationService.Control(this), "PocketTask");
+        page.addJavascriptInterface(new Vault(getApplicationContext()), "PocketVault");
         documents = new Documents(this, page);
         page.addJavascriptInterface(documents, "PocketFiles");
         page.setWebChromeClient(new WebChromeClient());

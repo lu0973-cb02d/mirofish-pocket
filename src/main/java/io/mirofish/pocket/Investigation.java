@@ -32,7 +32,7 @@ final class Investigation {
             String response = Studio.ask(p, key, "作为报告分析师直接回答问题，引用记录编号，明确区分模拟结果和事实。"
                     + options(left), context.put("补查结果", trace), true);
             if (!response.startsWith("{") && !response.startsWith("```json"))
-                return new JSONObject().put("answer", response).put("trace", trace);
+                return new JSONObject().put("answer", Repair.cut(response, Research.LONGEST)).put("trace", trace);
             call(workspace, trace, 0, Studio.parse(response));
             if (workspace.has("pendingInterview")) interview(workspace, key);
         }
@@ -44,8 +44,8 @@ final class Investigation {
         int id = job.getInt("actor");
         String question = job.getString("query");
         JSONObject data = new Social(p, id).context(p, question);
-        String answer = Studio.ask(p, key, "作为指定角色接受采访，只根据参与过的模拟回答。不要透露私人备忘。限200字。",
-                data.put("采访提问", question), true);
+        String answer = Repair.cut(Studio.ask(p, key, "作为指定角色接受采访，只根据参与过的模拟回答。不要透露私人备忘。限200字。",
+                data.put("采访提问", question), true), Research.LONGEST);
         JSONArray result = new JSONArray().put(new JSONObject()
                 .put("角色", p.getJSONArray("actors").getJSONObject(id).getString("name")).put("回答", answer));
         p.getJSONArray("trace").put(job.put("results", result).put("count", 1));

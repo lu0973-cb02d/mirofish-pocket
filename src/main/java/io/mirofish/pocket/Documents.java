@@ -1,6 +1,8 @@
 package io.mirofish.pocket;
 
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.net.Uri;
 import android.webkit.JavascriptInterface;
@@ -45,6 +47,60 @@ final class Documents {
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/plain")
                 .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, "MiroFish.md");
         launch(intent, WRITE, data);
+    }
+
+    private static final int CLIP_LIMIT = 200000;
+
+    @JavascriptInterface public void copy(String text) {
+        if (tooLong(text)) return;
+        owner.runOnUiThread(() -> {
+            try {
+                owner.getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("MiroFish", text));
+                notifyPage("", "已复制");
+            } catch (RuntimeException e) {
+                notifyPage("", "复制失败，请用「保存文件」");
+            }
+        });
+    }
+
+    @JavascriptInterface public void share(String title, String text) {
+        if (tooLong(text)) return;
+        Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_SUBJECT, title).putExtra(Intent.EXTRA_TEXT, text);
+        owner.runOnUiThread(() -> {
+            try {
+                owner.startActivity(Intent.createChooser(send, "分享"));
+                notifyPage("", "");
+            } catch (RuntimeException e) {
+                notifyPage("", "分享失败，请用「保存文件」");
+            }
+        });
+    }
+
+    // Clipboard and share data cross processes through a buffer of about 1 MB.
+    private boolean tooLong(String text) {
+        if (text.length() <= CLIP_LIMIT) return false;
+        notifyPage("", "内容超过二十万字，请用「保存文件」");
+        return true;
+    }
+
+    @JavascriptInterface public void saveAs(String name, String mime, String data) {
+        String type = mime != null && mime.matches("[\\w.+-]+/[\\w.+-]+") ? mime : "text/plain";
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(type)
+                .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, fileName(name));
+        launch(intent, WRITE, data);
+    }
+
+    static String fileName(String name) {
+        String clean = name == null ? "" : name.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "").trim().replaceAll("^\\.+", "");
+        if (clean.length() > 100) {
+            int dot = clean.lastIndexOf('.');
+            String suffix = dot > clean.length() - 10 && dot >= 0 ? clean.substring(dot) : "";
+            int end = 100 - suffix.length();
+            if (Character.isHighSurrogate(clean.charAt(end - 1))) end--;
+            clean = clean.substring(0, end) + suffix;
+        }
+        return clean.isEmpty() ? "MiroFish.txt" : clean;
     }
 
     private void launch(Intent intent, int request, String data) {

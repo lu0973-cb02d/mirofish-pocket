@@ -19,34 +19,62 @@ final class Scenario {
                 + "micro 和 forum 为两平台每次活跃概率百分数0到100，delay 为反应延迟分钟数0到59，influence 为1到5。"
                 + "格式 {\"profiles\":[{\"name\":\"姓名\",\"bio\":\"小传\",\"stance\":\"中立\",\"start\":7,\"end\":23,\"micro\":65,\"forum\":40,\"delay\":10,\"influence\":2}]}。"
                 + (first == 0 ? "同一对象增加 events 数组，最多5项 {round:轮次,text:假设的外部事件}，topics 字符串数组和 direction 讨论方向。" : "");
-        JSONObject result = Studio.parse(Studio.ask(p, key, task, new JSONObject()
-                .put("参与者", batch).put("轮数", p.getInt("rounds")).put("每轮分钟", p.getInt("minutes"))));
+        Studio.structured(p, key, task, new JSONObject()
+                .put("参与者", batch).put("轮数", p.getInt("rounds")).put("每轮分钟", p.getInt("minutes")),
+                false, result -> configure(p, batch, first, result));
+    }
+
+    private static void configure(JSONObject p, JSONArray batch, int first, JSONObject result) throws JSONException {
         JSONArray profiles = result.getJSONArray("profiles");
-        if (profiles.length() != batch.length()) throw new JSONException("profiles");
+        Map<String, JSONObject> named = new HashMap<>();
+        for (int i = 0; i < profiles.length(); i++) {
+            JSONObject raw = profiles.optJSONObject(i);
+            if (raw != null) named.put(Repair.cut(raw.optString("name").trim(), 20), raw);
+        }
+        int found = 0;
+        for (int i = 0; i < batch.length(); i++) if (named.containsKey(batch.getJSONObject(i).getString("name"))) found++;
+        if (found == 0) throw new JSONException("profiles");
         for (int i = 0; i < batch.length(); i++) {
-            JSONObject actor = batch.getJSONObject(i), raw = profiles.getJSONObject(i);
-            if (!actor.getString("name").equals(raw.getString("name"))) throw new JSONException("profile order");
-            JSONObject config = new JSONObject().put("bio", Studio.text(raw, "bio", 400))
-                    .put("stance", Studio.text(raw, "stance", 80));
-            for (String field : new String[]{"start", "end", "micro", "forum", "delay", "influence"}) {
-                int max = field.equals("influence") ? 5 : field.equals("delay") ? 59 :
-                        (field.equals("start") || field.equals("end")) ? 23 : 100;
-                config.put(field, bounded(raw.getInt(field), field.equals("influence") ? 1 : 0, max));
-            }
-            actor.put("profile", config);
+            JSONObject actor = batch.getJSONObject(i), raw = named.get(actor.getString("name"));
+            actor.put("profile", profile(actor, raw));
         }
         if (first == 0) {
             JSONArray queue = new JSONArray(), events = result.optJSONArray("events");
             for (int i = 0; events != null && i < Math.min(events.length(), 5); i++) {
-                JSONObject event = events.getJSONObject(i);
-                int round = event.getInt("round");
-                if (round >= 1 && round <= p.getInt("rounds"))
-                    queue.put(new JSONObject().put("round", round).put("text", Studio.text(event, "text", 500)));
+                JSONObject event = events.optJSONObject(i);
+                if (event == null) continue;
+                Integer round = Repair.integer(event.opt("round"));
+                String text = Repair.cut(event.optString("text").trim(), 500);
+                if (round != null && round >= 1 && round <= p.getInt("rounds") && !text.isEmpty())
+                    queue.put(new JSONObject().put("round", (int) round).put("text", text));
             }
             p.put("scheduled", queue).put("topics", Schema.strings(result.optJSONArray("topics"), 10, 48))
                     .put("direction", result.optString("direction", "").trim());
         }
         p.put("configured", first + batch.length());
+    }
+
+    /** A missing actor or setting gets a middle-of-the-road default, noted in "fixed". */
+    private static JSONObject profile(JSONObject actor, JSONObject raw) throws JSONException {
+        JSONArray fixed = new JSONArray();
+        boolean absent = raw == null;
+        if (absent) raw = new JSONObject();
+        String bio = Repair.text(raw, "bio", 400, "小传", fixed), stance = Repair.text(raw, "stance", 80, "立场", fixed);
+        JSONObject config = new JSONObject()
+                .put("bio", bio.isEmpty() ? Repair.cut(actor.getString("goal"), 400) : bio)
+                .put("stance", stance.isEmpty() ? "中立" : stance);
+        String[] fields = {"start", "end", "micro", "forum", "delay", "influence"};
+        int[] usual = {8, 23, 60, 40, 10, 2}, most = {23, 23, 100, 100, 59, 5};
+        boolean defaulted = bio.isEmpty() || stance.isEmpty();
+        for (int i = 0; i < fields.length; i++) {
+            Integer value = Repair.integer(raw.opt(fields[i]));
+            if (value == null) defaulted = true;
+            config.put(fields[i], bounded(value == null ? usual[i] : value, fields[i].equals("influence") ? 1 : 0, most[i]));
+        }
+        if (absent) fixed.put("日程里没有这个角色，使用默认日程");
+        else if (defaulted) fixed.put("日程缺少部分设置，已用默认值");
+        if (fixed.length() > 0) config.put("fixed", fixed);
+        return config;
     }
 
     static int minute(JSONObject p, int round, boolean forum) {

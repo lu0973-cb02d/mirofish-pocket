@@ -39,7 +39,8 @@ final class ReportEvidence {
         }
     }
 
-    static JSONObject section(JSONObject evidence, JSONArray sections, String text) throws JSONException {
+    /** Citations are checked against every public record, not only those the model was shown. */
+    static JSONObject section(JSONObject evidence, JSONArray records, JSONArray sections, String text) throws JSONException {
         Map<String, JSONObject> rows = new LinkedHashMap<>();
         index(rows, evidence.getJSONArray("相似记录"));
         index(rows, evidence.getJSONArray("公开记录"));
@@ -49,6 +50,9 @@ final class ReportEvidence {
             if ("记录".equals(tool.getString("tool")) || "洞察".equals(tool.getString("tool"))) index(rows, tool.getJSONArray("results"));
         }
 
+        Map<String, JSONObject> known = new LinkedHashMap<>(rows);
+        index(known, records);
+
         boolean duplicate = repeats(text, sections);
         JSONArray ids = new JSONArray();
         Set<String> used = new HashSet<>();
@@ -56,7 +60,7 @@ final class ReportEvidence {
         Matcher matcher = REFERENCE.matcher(duplicate ? "" : text);
         while (matcher.find()) {
             String id = matcher.group(1);
-            boolean found = rows.containsKey(id);
+            boolean found = known.containsKey(id);
             if (found && used.add(id)) ids.put(Integer.parseInt(id));
             matcher.appendReplacement(body, found ? "#" + id : "〔未找到对应记录〕");
         }
@@ -71,7 +75,7 @@ final class ReportEvidence {
         }
         StringBuilder note = new StringBuilder(recommended ? "本机选取的参考记录（非模型引用）" : "模型引用的模拟记录");
         for (int i = 0; i < ids.length(); i++) {
-            JSONObject row = rows.get(ids.getString(i));
+            JSONObject row = known.get(ids.getString(i));
             String excerpt = row.optString("动态").trim();
             if (excerpt.isEmpty()) excerpt = row.getString("论坛");
             if (excerpt.codePointCount(0, excerpt.length()) > 70)

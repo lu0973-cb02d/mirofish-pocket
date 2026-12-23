@@ -38,28 +38,34 @@ final class Schema {
     }
 
     static void design(JSONObject p, String key) throws Exception {
-        JSONObject result = Studio.parse(Studio.ask(p, key,
+        Studio.structured(p, key,
                 "为材料设计图谱本体。只输出 JSON，types 是实体类型名数组，每个名称最多12字。"
                 + "edges 是关系数组，每项有 fromKind、relation、toKind，类型必须来自 types。"
                 + "aliases 是同一实体的别名数组，每项有 name 和 names 字符串数组，禁止推测不存在的别称。",
-                new JSONObject().put("角色", p.getJSONArray("actors"))));
+                new JSONObject().put("角色", p.getJSONArray("actors")), false, result -> ontology(p, result));
+    }
+
+    private static void ontology(JSONObject p, JSONObject result) throws JSONException {
         JSONArray types = strings(result.optJSONArray("types"), 24, 12);
         JSONArray edges = new JSONArray(), aliases = new JSONArray();
         JSONArray raw = result.getJSONArray("edges");
         Set<String> valid = new HashSet<>();
         for (int i = 0; i < types.length(); i++) valid.add(types.getString(i));
         for (int i = 0; i < Math.min(36, raw.length()); i++) {
-            JSONObject e = raw.getJSONObject(i);
-            if (!valid.contains(e.optString("fromKind")) || !valid.contains(e.optString("toKind"))) continue;
+            JSONObject e = raw.optJSONObject(i);
+            if (e == null || !valid.contains(e.optString("fromKind")) || !valid.contains(e.optString("toKind"))) continue;
+            String relation = Repair.cut(e.optString("relation").trim(), 40);
+            if (relation.isEmpty()) continue;
             edges.put(new JSONObject().put("fromKind", e.getString("fromKind")).put("toKind", e.getString("toKind"))
-                    .put("relation", Studio.text(e, "relation", 40)));
+                    .put("relation", relation));
         }
         if (edges.length() == 0) throw new JSONException("ontology");
         raw = result.optJSONArray("aliases");
         String material = p.getString("material");
         Set<String> assigned = new HashSet<>();
         for (int i = 0; raw != null && i < Math.min(32, raw.length()); i++) {
-            JSONObject a = raw.getJSONObject(i);
+            JSONObject a = raw.optJSONObject(i);
+            if (a == null) continue;
             String name = a.optString("name").trim();
             if (name.isEmpty() || name.length() > 32 || !material.contains(name) || !assigned.add(name)) continue;
             JSONArray candidates = strings(a.optJSONArray("names"), 8, 32), names = new JSONArray();
@@ -97,15 +103,21 @@ final class Schema {
         String material = p.getString("material");
         String block = cut(material, Math.max(0, index * 4000 - 180), (index + 1) * 4000);
         JSONObject schema = p.getJSONObject("ontology");
-        JSONObject out = Studio.parse(Studio.ask(p, key,
+        Studio.structured(p, key,
                 "从当前资料块按本体抽取关系。只返回 JSON 对象，facts 为数组。每项含 from、to、fromKind、toKind、relation、quote。"
                 + "关系及两端类型必须符合本体。quote 必须是含两端实体原名的逐字引文，最多180字。最多16项，缺少证据时返回空数组。",
-                new JSONObject().put("资料", block).put("本体", schema)));
+                new JSONObject().put("资料", block).put("本体", schema), false, out -> facts(p, out, index, block));
+    }
+
+    private static void facts(JSONObject p, JSONObject out, int index, String block) throws JSONException {
+        String material = p.getString("material");
+        JSONObject schema = p.getJSONObject("ontology");
         JSONArray raw = out.getJSONArray("facts"), graph = p.getJSONArray("graph"), types = schema.getJSONArray("edges");
         Set<String> seen = new HashSet<>();
         for (int i = 0; i < graph.length(); i++) seen.add(signature(graph.getJSONObject(i)));
         for (int i = 0; i < Math.min(16, raw.length()); i++) {
-            JSONObject r = raw.getJSONObject(i);
+            JSONObject r = raw.optJSONObject(i);
+            if (r == null) continue;
             String a = r.optString("from").trim(), b = r.optString("to").trim(), quote = r.optString("quote").trim();
             if (a.isEmpty() || b.isEmpty() || a.equals(b) || Math.max(a.length(), b.length()) > 32
                     || quote.length() > 180 || !quote.contains(a) || !quote.contains(b) || !block.contains(quote)) continue;
