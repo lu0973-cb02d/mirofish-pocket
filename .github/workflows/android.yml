@@ -89,11 +89,18 @@ jobs:
             sleep 2
           done
           adb get-state
-          until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 3; done
-          adb shell input keyevent 82
-          adb shell wm size
-          adb shell wm density
-          adb shell wm dismiss-keyguard
-          adb shell settings put system screen_off_timeout 600000
-          adb shell dumpsys webviewupdate | head -6
+          # Right after the start, a command on the device can hang for good.
+          device() {
+            for attempt in 1 2 3; do
+              if timeout 30 adb shell "$@"; then return; fi
+            done
+            return 1
+          }
+          until [ "$(timeout 30 adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 3; done
+          device input keyevent 82
+          device wm size
+          device wm density
+          device wm dismiss-keyguard
+          device settings put system screen_off_timeout 600000
+          timeout 30 adb shell dumpsys webviewupdate | head -6
           python3 tests/android_smoke.py
