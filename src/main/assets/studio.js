@@ -9,7 +9,7 @@
   const views = ['graph', 'feed', 'analysis', 'chat']
   const pocket = window.pocketSettings, task = window.PocketTask
   const notice = pocket.notice
-  let project, pending, job, listed = [], seen = new Map(), drawn = {}, page = 0, selected = 0
+  let project, pending, job, drawn = {}, page = 0, selected = 0
   let mode = 'deep', tab = 'home', lastTab = 'home', view = 'graph', viewChosen = false
   const locks = () => applyLocks(document)
   const live = p => Boolean(job && p && job.id === p.id)
@@ -42,6 +42,23 @@
         reject(Error('本机任务仍在执行'))
       }
     })
+  }
+  // "list" and "open" answer at once, also while a run or another command is busy.
+  function read(action, args) {
+    if (!window.PocketStudio) throw Error('请在 Android 应用中打开本机工作台')
+    const result = JSON.parse(window.PocketStudio.read(JSON.stringify(Object.assign({ action }, args))))
+    if (result.error) throw Error(result.error)
+    return result
+  }
+  window.studioNote = text => {
+    put('stage', text)
+    hidden('cancelWait', false)
+  }
+  $('cancelWait').onclick = () => window.PocketStudio.cancel()
+  // A command's answer may arrive after another project was opened; it must not replace that one.
+  const viewing = id => Boolean(project && project.id === id)
+  function update(next) {
+    if (viewing(next.id)) project = next
   }
   window.studioReply = result => {
     const call = pending
@@ -141,42 +158,22 @@
     }
     notice(message)
   }
-  function remember(p) {
-    seen.set(p.id, p)
-    return p
-  }
-  async function library() {
-    const list = $('library'), occupied = () => busy.job || busy.other
-    if (!occupied()) {
-      if (!listed.length) list.textContent = '正在读取…'
-      try { listed = (await native('list')).items }
-      catch (e) { if (!occupied()) { list.textContent = e.message; return } }
-    }
-    if (tab !== 'projects') return
-    // The store is taken while something runs: show what was read before, plus the running project.
-    let items = listed
-    if (job) {
-      const done = Math.floor(job.events.length / job.size)
-      const current = { id: job.id, title: job.title, state: 'running', done, rounds: job.rounds, updated: Date.now() }
-      items = [current, ...listed.filter(item => item.id !== job.id)]
-    }
+  function library() {
+    const list = $('library')
+    let items
+    try { items = read('list').items }
+    catch (e) { list.textContent = e.message; return }
     list.textContent = items.length ? '' : '还没有项目。回到工作台开始多角色推演。'
-    for (const item of items) {
+    for (let item of items) {
+      // The running job is ahead of what the list read from disk.
+      if (job && item.id === job.id)
+        item = Object.assign({}, item, { state: 'running', done: Math.floor(job.events.length / job.size) })
       const btn = add(list, 'button', item.title)
       btn.className = 'project'
       add(btn, 'small', listLine(item))
-      // An interview writes to the open project, so only that one stays reachable meanwhile.
-      const current = () => job && job.id === item.id ? job : busy.job ? seen.get(item.id) :
-        busy.other && project && project.id === item.id ? project : null
-      if (occupied() && !current()) {
-        btn.disabled = true
-        add(btn, 'small', busy.job ? '推演进行中，暂时读不了这个项目' : '正在处理上一个操作，稍后再打开')
-      }
-      btn.onclick = async () => {
+      btn.onclick = () => {
         try {
-          const next = current() || await native('open', { id: item.id })
-          if (tab !== 'projects') return
-          project = remember(next)
+          project = job && job.id === item.id ? job : read('open', { id: item.id })
           openProject(true)
         } catch (e) { notice(e.message) }
       }
@@ -375,7 +372,7 @@
           if (busy.job || busy.other) return
           if (!goal.value.trim() || !kind.value.trim()) return notice('请填写类型和目标')
           await working(async () => {
-            project = remember(await native('profile', { id: p.id, actor: i, goal: goal.value, kind: kind.value, activity }))
+            update(await native('profile', { id: p.id, actor: i, goal: goal.value, kind: kind.value, activity }))
             notice('角色已保存')
           })
         }
@@ -645,7 +642,7 @@
           revision = next
           const state = JSON.parse(task.snapshot())
           if (state.project) {
-            job = remember(state.project)
+            job = state.project
             if (announce) {
               announce = false
               if (tab === 'home') { project = job; openProject() }
@@ -689,17 +686,19 @@
     catch (e) { notice(e.message); return e }
     finally {
       busy.other = false
+      hidden('cancelWait', true)
       if (tab === 'workspace' && project) render()
       locks()
     }
   }
   // The saved project changed models elsewhere: read it again and ask about the difference.
-  async function modelChanged(settings, retry) {
-    if (await working(async () => { project = remember(await native('open', { id: project.id })) })) return
+  async function modelChanged(id, settings, retry) {
+    if (!viewing(id)) return
+    try { project = read('open', { id }) } catch (e) { return notice(e.message) }
     if (switchQuestion(project, settings)) await retry()
   }
-  async function switchTo(settings) {
-    project = remember(await native('switchModel', { id: project.id, url: settings.url, model: settings.model }))
+  async function switchTo(id, settings) {
+    update(await native('switchModel', { id, url: settings.url, model: settings.model }))
   }
   async function execute(action) {
     if (busy.job || busy.other || busy.quick && action !== 'interview') return
@@ -727,22 +726,24 @@
       ' 次，出错重试和截断重发会另外计数，可能产生费用。资料与结果会保存在本机。继续？')) return
     notice('')
     Object.assign(settings, pocket.limits())
+    const id = fresh ? 0 : p.id
     if (chat) {
+      const asked = value('query')
       const failed = await working(async () => {
-        if (question) await switchTo(settings)
+        if (question) await switchTo(id, settings)
         for (const actor of targets) {
-          setText('stage', '提问中 · ' + person(project, actor))
-          project = remember(await native('interview', Object.assign({ id: project.id, actor, investigate, question: value('query') }, settings), key))
-          render()
+          if (viewing(id)) setText('stage', '提问中 · ' + person(p, actor))
+          update(await native('interview', Object.assign({ id, actor, investigate, question: asked }, settings), key))
+          if (viewing(id)) render()
         }
-        $('query').value = ''
+        if (viewing(id)) $('query').value = ''
       })
-      if (failed && failed.code === 'model_changed') await modelChanged(settings, () => execute(action))
+      if (failed && failed.code === 'model_changed') await modelChanged(id, settings, () => execute(action))
       return
     }
-    if (question && await working(() => switchTo(settings))) return
+    if (question && (await working(() => switchTo(id, settings)) || !viewing(id))) return
     if (!task) return notice('请在 Android 应用中打开本机工作台')
-    const args = fresh ? Object.assign({ title: value('subject') }, p) : { id: project.id }
+    const args = fresh ? Object.assign({ title: value('subject') }, p) : { id }
     if (!fresh && !$('news').hidden && value('news')) args.injection = value('news')
     if (task.permission() === 'ask' && !readStore(localStorage, 'settings').askedNotice) {
       writeStore(localStorage, 'settings', { askedNotice: true })
@@ -756,7 +757,7 @@
     }
     try {
       const state = await monitor(fresh)
-      if (state.code === 'model_changed' && !fresh) await modelChanged(settings, () => execute(action))
+      if (state.code === 'model_changed' && !fresh) await modelChanged(id, settings, () => execute(action))
       else if (state.error) notice(state.error)
     } catch (e) { notice(e.message) }
   }
@@ -764,9 +765,10 @@
   $('resume').onclick = () => execute('step')
   $('deleteReport').onclick = async () => {
     if (busy.job || busy.other || !confirm('删除报告、调查记录和分析师问答？保留角色行动和角色采访。')) return
+    const id = project.id
     await working(async () => {
-      project = remember(await native('deleteReport', { id: project.id }))
-      openProject()
+      update(await native('deleteReport', { id }))
+      if (viewing(id)) openProject()
     })
   }
   async function optimize() {
@@ -777,12 +779,13 @@
     const question = switchQuestion(project, settings)
     if (question && !confirm(question)) return
     if (!confirm('将发送资料和原问题至 ' + settings.url + '，调用一次模型，可能产生费用。继续？')) return
+    const id = project.id, asked = value('query')
     const failed = await working(async () => {
-      if (question) await switchTo(settings)
-      const result = await native('optimize', Object.assign({ id: project.id, question: value('query') }, settings, pocket.limits()), key)
-      if (confirm('使用建议问题？\n\n' + result.question)) $('query').value = result.question
+      if (question) await switchTo(id, settings)
+      const result = await native('optimize', Object.assign({ id, question: asked }, settings, pocket.limits()), key)
+      if (viewing(id) && confirm('使用建议问题？\n\n' + result.question)) $('query').value = result.question
     })
-    if (failed && failed.code === 'model_changed') await modelChanged(settings, optimize)
+    if (failed && failed.code === 'model_changed') await modelChanged(id, settings, optimize)
   }
   $('optimize').onclick = optimize
   $('interview').onclick = () => execute('interview')
@@ -792,8 +795,11 @@
     const round = +value('forkAt'), rounds = +value('forkTotal'), title = value('forkName')
     if (!title || rounds < round) return notice('请填写分支名称，总轮数不能小于保留轮数')
     const tools = budget('forkTools') > 0
+    const id = project.id
     await working(async () => {
-      project = remember(await native('fork', { id: project.id, round, rounds, title, tools, budget: budget('forkTools') }))
+      const branch = await native('fork', { id, round, rounds, title, tools, budget: budget('forkTools') })
+      if (!viewing(id)) return
+      project = branch
       openProject()
       notice('分支已保存，点击继续推演后才会调用模型')
     })
@@ -826,13 +832,15 @@
   }
   $('remove').onclick = async () => {
     if (busy.job || busy.other || !confirm('永久删除本机项目、资料和全部记录？')) return
+    const id = project.id
     const failed = await working(async () => {
-      await native('delete', { id: project.id })
-      seen.delete(project.id)
-      listed = listed.filter(item => item.id !== project.id)
-      project = null
+      await native('delete', { id })
     })
-    if (!failed) go('projects')
+    if (failed) return
+    if (viewing(id)) {
+      project = null
+      go('projects')
+    } else if (tab === 'projects') library()
   }
   $('export').onclick = () => window.PocketFiles.saveAs(project.title + '.md', 'text/markdown', projectMarkdown(project))
   $('copy').onclick = () => window.PocketFiles.copy(projectMarkdown(project))

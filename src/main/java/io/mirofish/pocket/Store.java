@@ -22,6 +22,8 @@ final class Store extends SQLiteOpenHelper {
     }
 
     private static final String[] GROWING = {"events", "graph"};
+    /** One project spans several queries: the page reads through its own instance while a job writes. */
+    private static final Object DISK = new Object();
     /** What each row holds on disk, so that a save touches only the rows that differ. */
     private final Map<Long, Map<String, List<String>>> known = new HashMap<>();
 
@@ -81,9 +83,13 @@ final class Store extends SQLiteOpenHelper {
 
     /** Version 1 kept both arrays inside the project text; either form is accepted. */
     JSONObject load(long id) throws IOException, JSONException {
-        SQLiteDatabase db = getWritableDatabase();
-        JSONObject p = new JSONObject(data(db, id));
-        Map<String, List<String>> rows = stored(db, id);
+        JSONObject p;
+        Map<String, List<String>> rows;
+        synchronized (DISK) {
+            SQLiteDatabase db = getWritableDatabase();
+            p = new JSONObject(data(db, id));
+            rows = stored(db, id);
+        }
         for (String kind : GROWING) {
             List<String> list = rows.get(kind);
             if (p.has(kind) || kind.equals("graph") && list.isEmpty() && !p.has("actors")) continue;
@@ -104,6 +110,12 @@ final class Store extends SQLiteOpenHelper {
 
     /** One transaction for the project row and every changed array element. Id 0 inserts. */
     void save(JSONObject p, long id) throws IOException, JSONException {
+        synchronized (DISK) {
+            write(p, id);
+        }
+    }
+
+    private void write(JSONObject p, long id) throws IOException, JSONException {
         SQLiteDatabase db = getWritableDatabase();
         JSONObject head = new JSONObject();
         for (Iterator<String> keys = p.keys(); keys.hasNext(); ) {
@@ -150,6 +162,12 @@ final class Store extends SQLiteOpenHelper {
     }
 
     void delete(long id) {
+        synchronized (DISK) {
+            erase(id);
+        }
+    }
+
+    private void erase(long id) {
         SQLiteDatabase db = getWritableDatabase();
         String[] where = {String.valueOf(id)};
         db.beginTransaction();
@@ -164,14 +182,22 @@ final class Store extends SQLiteOpenHelper {
     }
 
     String title(long id) {
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT title FROM projects WHERE id=?",
-                new String[]{String.valueOf(id)})) {
-            return c.moveToFirst() ? c.getString(0) : "";
+        synchronized (DISK) {
+            try (Cursor c = getReadableDatabase().rawQuery("SELECT title FROM projects WHERE id=?",
+                    new String[]{String.valueOf(id)})) {
+                return c.moveToFirst() ? c.getString(0) : "";
+            }
         }
     }
 
     /** A damaged project still gets a row, so that it can be seen and deleted. */
-    JSONArray list(boolean jobRunning) throws JSONException {
+    JSONArray list(long running) throws JSONException {
+        synchronized (DISK) {
+            return summaries(running);
+        }
+    }
+
+    private JSONArray summaries(long running) throws JSONException {
         SQLiteDatabase db = getWritableDatabase();
         JSONArray items = new JSONArray();
         try (Cursor c = db.rawQuery("SELECT id,title,state,updated FROM projects ORDER BY id DESC", null)) {
@@ -196,8 +222,8 @@ final class Store extends SQLiteOpenHelper {
                 } catch (IOException | JSONException | RuntimeException damaged) {
                     state = "failed";
                 }
-                // Without a job, "running" only means that the app was killed mid-way.
-                if (!jobRunning && (state.equals("running") || state.equals("preparing"))) state = "paused";
+                // Without its job, "running" only means that the app was killed mid-way.
+                if (id != running && (state.equals("running") || state.equals("preparing"))) state = "paused";
                 items.put(item.put("state", state));
             }
         }

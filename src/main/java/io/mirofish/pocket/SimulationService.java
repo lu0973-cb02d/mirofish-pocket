@@ -144,6 +144,12 @@ public final class SimulationService extends Service {
 
     static boolean running() { return latest != null && latest.active; }
 
+    /** The project of the running job, or 0. */
+    static long runningId() {
+        Job job = latest;
+        return job != null && job.active ? job.runner.id : 0;
+    }
+
     static String refusal(RuntimeException e) {
         if (String.valueOf(e.getMessage()).contains("Time limit"))
             return "今天的后台运行时间（6 小时）已经用完。请让 App 停留在屏幕上，再点「继续」。";
@@ -219,7 +225,7 @@ public final class SimulationService extends Service {
                 if (e instanceof Studio.ModelChanged) job.code = "model_changed";
                 // A pause that cut a retry wait short is not a failure, once something was saved.
                 boolean paused = e instanceof ModelError && ((ModelError) e).kind == ModelError.Kind.CANCELLED
-                        && runner.pause && runner.project != null;
+                        && runner.pause && runner.id != 0;
                 if (!paused) {
                     error = e instanceof java.io.IOException || e instanceof Store.Newer ? e.getMessage()
                             : e instanceof org.json.JSONException ? "模型返回格式有误，请重试或更换模型。" : "本机推演中断，请检查存储空间。";

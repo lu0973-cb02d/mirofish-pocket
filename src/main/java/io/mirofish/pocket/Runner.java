@@ -43,6 +43,8 @@ final class Runner {
     /** The last saved state; read it under the lock. */
     volatile JSONObject project;
     volatile String stage = "正在推演";
+    /** The project on disk that this run works on; 0 until there is one. */
+    volatile long id;
 
     private JSONObject working;
     private int base;
@@ -95,6 +97,7 @@ final class Runner {
             base = p.optInt("calls");
             parallel = p.optInt("parallel", 3);
             working = p;
+            id = p.optLong("id");
             p.remove("pausedBy");
             if (!create) studio.store.save(p, p.getLong("id"));
             Notices.Stop reason = Notices.Stop.USER;
@@ -173,6 +176,7 @@ final class Runner {
         p.put("calls", calls());
         p.remove("lastError");
         studio.store.save(p, p.optLong("id"));
+        id = p.optLong("id");
         project = p;
         changed.run();
     }

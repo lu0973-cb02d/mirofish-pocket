@@ -41,15 +41,19 @@ final class Studio implements AutoCloseable {
     static final ThreadLocal<ReentrantLock> guard = new ThreadLocal<>();
 
     final Store store;
+    private final Context context;
     private final WebView page;
+    private volatile ModelCall.Session running;
 
     Studio(Context context) {
+        this.context = context;
         store = new Store(context);
         page = null;
     }
 
     Studio(WebView page) {
-        store = new Store(page.getContext());
+        context = page.getContext();
+        store = new Store(context);
         this.page = page;
     }
 
@@ -57,33 +61,68 @@ final class Studio implements AutoCloseable {
 
     @JavascriptInterface public boolean dispatch(String command, String key) {
         if (!busy.compareAndSet(false, true)) return false;
+        ModelCall.Session session = new ModelCall.Session();
+        ModelCall.Waiter wait = session.waiter;
+        session.waiter = (ms, note) -> {
+            script("window.studioNote(" + quote(note) + ")");
+            return wait.sleep(ms, note);
+        };
+        running = session;
         new Thread(() -> {
+            ModelCall.current.set(session);
             JSONObject response;
             try {
                 response = execute(new JSONObject(command), key);
             } catch (Exception e) {
-                String message = e instanceof IOException || e instanceof Store.Newer ? e.getMessage()
-                        : e instanceof JSONException ? "模型没有返回要求的结构化数据，请重试或换用支持 JSON 的模型。"
-                        : "无法读写本机项目，请检查剩余存储空间。";
-                response = new JSONObject();
-                try {
-                    response.put("error", message);
-                    if (e instanceof ModelChanged) response.put("code", "model_changed");
-                } catch (JSONException ignored) {}
+                response = failure(e instanceof JSONException
+                        ? new IOException("模型没有返回要求的结构化数据，请重试或换用支持 JSON 的模型。") : e);
             } finally {
                 close();
                 busy.set(false);
             }
-            String js = "window.studioReply(JSON.parse(" + JSONObject.quote(response.toString()) + "))";
-            page.post(() -> page.evaluateJavascript(js, null));
+            script("window.studioReply(JSON.parse(" + quote(response.toString()) + "))");
         }, "pocket-studio").start();
         return true;
+    }
+
+    /** Gives up the retry wait of the running command; a request already sent still finishes. */
+    @JavascriptInterface public void cancel() {
+        ModelCall.Session session = running;
+        if (session != null) session.cancelled = true;
+    }
+
+    /** "list" and "open" only read, so they answer at once even while a job or command is busy. */
+    @JavascriptInterface public String read(String command) {
+        try (Studio reader = new Studio(context)) {
+            JSONObject input = new JSONObject(command);
+            String action = input.getString("action");
+            if (!action.equals("list") && !action.equals("open")) throw new IOException("未知操作");
+            return reader.execute(input, "").toString();
+        } catch (Exception e) {
+            return failure(e).toString();
+        }
+    }
+
+    private static JSONObject failure(Exception e) {
+        JSONObject response = new JSONObject();
+        try {
+            response.put("error", e instanceof IOException || e instanceof Store.Newer ? e.getMessage()
+                    : "无法读写本机项目，请检查剩余存储空间。");
+            if (e instanceof ModelChanged) response.put("code", "model_changed");
+        } catch (JSONException ignored) {}
+        return response;
+    }
+
+    private void script(String js) { page.post(() -> page.evaluateJavascript(js, null)); }
+
+    private static String quote(String text) {
+        return JSONObject.quote(text).replace("\u2028", "\\u2028").replace("\u2029", "\\u2029");
     }
 
     JSONObject execute(JSONObject input, String key) throws Exception {
         String action = input.getString("action");
         long id = input.optLong("id", 0);
-        if (action.equals("list")) return new JSONObject().put("items", store.list(SimulationService.running()));
+        if (action.equals("list")) return new JSONObject().put("items", store.list(SimulationService.runningId()));
         if (action.equals("delete")) {
             store.delete(id);
             return new JSONObject();

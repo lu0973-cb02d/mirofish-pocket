@@ -87,6 +87,16 @@ test('a redraw keeps open sections, typed text and choices', () => {
   assert.equal(nodes[0].value, '0')
 })
 
+test('a redraw keeps the field being typed in focused', () => {
+  const calls = []
+  const field = () => ({ dataset: { key: 'find' }, value: '夜班', selectionStart: 1,
+    focus: () => calls.push('focus'), setSelectionRange: at => calls.push(at) })
+  let nodes = [field()]
+  const box = { querySelectorAll: () => nodes, ownerDocument: { activeElement: nodes[0] } }
+  logic.keepState(box, () => { nodes = [field()] })
+  assert.deepEqual(calls, ['focus', 1])
+})
+
 test('the record page survives new records, and unchanged regions are not redrawn', () => {
   assert.equal(logic.pageFor(2, 130, -1), 2)
   assert.equal(logic.pageFor(2, 190, -1), 2)

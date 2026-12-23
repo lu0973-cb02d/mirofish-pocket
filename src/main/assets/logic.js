@@ -108,12 +108,13 @@ function changed(cache, name, parts) {
   return true
 }
 
-// Rebuilds a region without closing what was open or losing what was typed, chosen or scrolled.
+// Rebuilds a region without closing what was open or losing what was typed, chosen, focused or scrolled.
 function keepState(box, build) {
   const nodes = () => Array.from(box.querySelectorAll('[data-key]'))
   const saved = nodes().map(node => ({ key: node.dataset.key, open: node.open, value: node.value, top: node.scrollTop,
     // A "follow" list left on its newest entry should move on to the next newest.
-    latest: node.dataset.follow != null && node.selectedIndex === node.options.length - 1 }))
+    latest: node.dataset.follow != null && node.selectedIndex === node.options.length - 1,
+    focus: !!box.ownerDocument && node === box.ownerDocument.activeElement, caret: node.selectionStart }))
   build()
   for (const old of saved) {
     const node = nodes().find(n => n.dataset.key === old.key)
@@ -126,6 +127,11 @@ function keepState(box, build) {
       else if (node.dispatchEvent) for (const type of ['input', 'change']) node.dispatchEvent(new Event(type))
     }
     if (old.top) node.scrollTop = old.top
+    // A removed field drops the keyboard; give it back where the cursor was.
+    if (old.focus) {
+      node.focus({ preventScroll: true })
+      if (old.caret != null) node.setSelectionRange(old.caret, old.caret)
+    }
   }
 }
 

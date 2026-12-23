@@ -337,7 +337,7 @@ public class FlowTest {
         assertEquals("密钥无效", stopped.getJSONObject("lastError").getString("text"));
         assertEquals("error", stopped.getString("pausedBy"));
         assertEquals(1 + sent, stopped.getInt("calls"));
-        assertEquals("failed", studio.store.list(false).getJSONObject(0).getString("state"));
+        assertEquals("failed", studio.store.list(0).getJSONObject(0).getString("state"));
         asks.clear();
         script = a -> normal(a);
         JSONObject done = oneRound(stopped);
@@ -345,6 +345,31 @@ public class FlowTest {
         assertEquals(8, done.getJSONArray("events").length());
         assertFalse(done.has("lastError"));
         assertFalse(done.has("pending"));
+    }
+
+    @Test public void listAndOpenAnswerWhileSomethingElseRuns() throws Exception {
+        long id = prepared(3, 1, false).getLong("id");
+        Studio.busy.set(true);
+        try {
+            JSONArray items = new JSONObject(studio.read("{\"action\":\"list\"}")).getJSONArray("items");
+            assertEquals(id, items.getJSONObject(0).getLong("id"));
+            assertEquals(id, new JSONObject(studio.read("{\"action\":\"open\",\"id\":" + id + "}")).getLong("id"));
+            // Anything that writes stays behind the busy flag.
+            assertTrue(new JSONObject(studio.read("{\"action\":\"delete\",\"id\":" + id + "}")).has("error"));
+            assertFalse(studio.dispatch("{\"action\":\"delete\",\"id\":" + id + "}", ""));
+        } finally {
+            Studio.busy.set(false);
+        }
+        assertEquals(id, studio.store.load(id).getLong("id"));
+    }
+
+    @Test public void onlyTheProjectOfTheRunningJobIsListedAsRunning() throws Exception {
+        JSONObject project = prepared(3, 1, false);
+        project.remove("pausedBy");
+        long id = project.getLong("id");
+        studio.store.save(project, id);
+        assertEquals("running", studio.store.list(id).getJSONObject(0).getString("state"));
+        assertEquals("paused", studio.store.list(id + 1).getJSONObject(0).getString("state"));
     }
 
     @Test public void rateLimitHalvesParallelism() throws Exception {
@@ -533,7 +558,7 @@ public class FlowTest {
         assertEquals(Research.LONGEST, p.getJSONArray("sections").getJSONObject(0).getString("text").length());
         assertTrue(p.getString("report").contains("依据说明：共 "));
         assertTrue(p.getString("report").contains("参考了全部"));
-        assertEquals("done", studio.store.list(false).getJSONObject(0).getString("state"));
+        assertEquals("done", studio.store.list(0).getJSONObject(0).getString("state"));
     }
 
     // 6. Output limits and switching models
