@@ -77,8 +77,9 @@ public class PocketSmoke extends Instrumentation {
     }
 
     private void ready() throws Exception {
-        // The buttons do nothing before the last script has run.
-        await("typeof window.PocketModel === 'object' && document.readyState === 'complete'");
+        // The buttons do nothing before the last script has run. A new WebView starts with an empty document that is
+        // complete as well, so the page itself has to be there.
+        await("document.getElementById('launch') && typeof window.PocketModel === 'object' && document.readyState === 'complete'");
         await("window.asked = [], window.confirm = text => { asked.push(text); return true },"
                 + "window.type = (id, value) => { el(id).value = value;"
                 + "for (const name of ['input', 'change']) el(id).dispatchEvent(new Event(name, {bubbles: true})) }, true");
