@@ -164,6 +164,7 @@
     try { items = read('list').items }
     catch (e) { list.textContent = e.message; return }
     list.textContent = items.length ? '' : '还没有项目。回到工作台开始多角色推演。'
+    if (job) items.sort((a, b) => (b.id === job.id) - (a.id === job.id))
     for (let item of items) {
       // The running job is ahead of what the list read from disk.
       if (job && item.id === job.id)

@@ -2,7 +2,7 @@
 
 **在 Android 本机管理资料、角色关系、推演进度和报告。**
 
-此分支为 0.4.1 预览版。下方正式版 0.2.1 只含快速推演和规则实验。
+代码为 0.4.1 预览版，还没有发布安装包，需要自行构建。下方的正式版 0.2.1 只含快速推演和规则实验。
 
 [下载 Android v0.2.1](https://github.com/lu0973-cb02d/mirofish-pocket/releases/download/v0.2.1/MiroFishPocket-0.2.1.apk) · [发行说明和校验值](https://github.com/lu0973-cb02d/mirofish-pocket/releases/tag/v0.2.1) · [构建状态](https://github.com/lu0973-cb02d/mirofish-pocket/actions/workflows/android.yml) · [反馈问题](https://github.com/lu0973-cb02d/mirofish-pocket/issues)
 
@@ -62,7 +62,7 @@ b7e252626f8b96a05690a46db63b91e1e4c398bcac6589137978c76e8e8034dd
 git clone https://github.com/lu0973-cb02d/mirofish-pocket.git
 cd mirofish-pocket
 npm test
-./gradlew assembleDebug lintDebug
+./gradlew testDebugUnitTest assembleDebug lintDebug
 ```
 
 单元测试使用模拟调用，不消耗 API 额度。调试包位于 `build/outputs/apk/debug/`。运行 `./gradlew assembleRelease` 生成未签名发行包，自行分发时请使用自己的签名。项目使用 [MIT 许可证](LICENSE)，Gradle Wrapper 保留其原有许可声明。
